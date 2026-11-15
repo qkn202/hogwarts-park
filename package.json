@@ -1,1 +1,15 @@
-{"name":"hogwarts-park","version":"1.0.0","private":true,"scripts":{"start":"node server.cjs","build":"node -e \"require('fs').copyFileSync('engine.cjs','dist/engine.js')\"","test":"node --test tests/*.test.cjs","check":"node --check server.cjs && node --check engine.cjs && node --check dist/game.js && node --check dist/map-scenes.js"}}
+{
+  "name": "hogwarts-park",
+  "version": "4.0.0",
+  "private": true,
+  "description": "Hogwarts: Kẻ Phản Bội Áo Chùng — 3D Social Deduction (Three.js r187, 3 Factions, 8 Roles, Shared Tasks & Raycast Fog-of-War)",
+  "scripts": {
+    "start": "node server.cjs",
+    "build": "node -e \"const fs=require('fs');fs.copyFileSync('hogwarts-engine.cjs','dist/hogwarts-engine.js');\"",
+    "test": "node --test tests/hogwarts-among-us.test.cjs tests/spectate.test.cjs",
+    "check": "node --check server.cjs && node --check hogwarts-engine.cjs && node --check dist/hogwarts-audio.js && node --check dist/hogwarts-renderer-3d.js && node --check dist/game.js"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}

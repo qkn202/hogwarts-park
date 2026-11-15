@@ -1,23 +1,417 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#11191a"><title>Sockbound — Gia tinh tìm vớ</title><meta name="description" content="Game vui nhộn hợp tác 2–8 gia tinh trong lâu đài Hogwarts. Cùng tìm chiếc vớ tự do."><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"></head>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0a1c">
+  <title>Hogwarts: Kẻ Phản Bội Áo Chùng — 3D Social Deduction (4–12 Phù Thủy)</title>
+  <meta name="description" content="Game suy luận xã hội 3D kiểu Among Us × Goose Goose Duck tại lâu đài Hogwarts: nấu Vạc Độc Dược chung, bùa đẩy Depulso bóp team, bỏ nấm độc ẩn danh, 3 Phe 8 Vai Trò và Raycast Fog-of-War.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    window.THREE = THREE;
+  </script>
+</head>
 <body>
-<header><a class="brand" href="/" aria-label="Sockbound"><span class="brandmark">✦</span> SOCKBOUND <span class="brand-sub">A HOGWARTS ADVENTURE</span></a><div class="header-right"><span class="local">Bản localhost</span><button id="sound" class="icon-btn" title="Bật âm thanh" aria-label="Bật âm thanh">♫</button><button id="help" class="icon-btn" title="Cách chơi" aria-label="Cách chơi">?</button></div></header>
-<main>
-<div class="heading"><div><div class="eyebrow">GIA TINH NHỎ. CUỘC PHIÊU LƯU LỚN.</div><h1>Một chiếc vớ. <em>Cả đội tự do.</em></h1></div><div class="coop-tag"><span>2–8</span> GIA TINH <i>✦</i> CO-OP</div></div>
-<section class="game-shell" aria-label="Game gia tinh tìm vớ">
-<div class="game-toolbar"><div><span class="chapter-dot"></span><span id="chapter">01</span><span class="divider">/</span><span id="level-title">Phòng sinh hoạt chung</span></div><div class="toolbar-right"><span id="spectator-badge" hidden>◉ ĐANG XEM</span><span id="sock-status">♧ Tìm chiếc vớ</span><button id="pause" title="Tạm dừng điều khiển của bạn" class="tiny-btn" hidden>Ⅱ</button><button id="retry" class="tiny-btn" hidden>Chơi lại</button><button id="exit" class="tiny-btn" hidden>Rời phòng</button></div></div>
-<div id="score-bar" class="score-bar" hidden><span>✦ ĐIỂM ĐỘI <strong id="team-score">0</strong></span><span id="run-clock">00:00</span><span id="run-falls">0 lần ngã</span></div><div class="stage"><canvas id="game" width="1200" height="660" aria-label="Sân chơi lâu đài"></canvas><div class="vignette"></div>
-<div id="lobby" class="lobby"><div class="lobby-title"><div class="mini-sock">♧</div><span>HỘI GIA TINH BÍ MẬT</span><h2>Tự do bắt đầu<br>từ một chiếc vớ.</h2><p>Rủ hội bạn lẻn vào Hogwarts.<br>Không bỏ lại gia tinh nào phía sau.</p></div>
-<div class="lobby-card"><div class="card-top"><span>CHUẨN BỊ HÀNH TRÌNH</span><span>✧</span></div><div class="mode-tabs"><button id="online-tab" class="active">Trực tuyến</button><button id="local-tab">Chung bàn phím</button><button id="lan-tab">Mạng LAN</button></div><div id="online-setup"><label for="online-name">Tên gia tinh của bạn</label><input id="online-name" maxlength="18" placeholder="Ví dụ: Dobby" autocomplete="nickname" value="Dobby"><button id="online-create" class="gold-btn">Tạo phòng Online <span>✦</span></button><div class="or"><span>hoặc tham gia cùng bạn bè</span></div><div class="join-row"><input id="online-code" maxlength="6" placeholder="MÃ PHÒNG" aria-label="Mã phòng trực tuyến" autocomplete="off"><button id="online-join">Vào phòng</button></div><button id="online-spectate" class="spectate-btn">◉ Xem phòng này</button><div class="online-rooms-section"><div class="rooms-header"><span>PHÒNG ĐANG MỞ TOÀN CẦU</span><span id="supabase-status" class="status-badge connected">🟢 Supabase</span></div><div id="online-rooms-list" class="online-rooms-list"><div class="no-rooms-msg">Chưa có phòng nào. Hãy tạo phòng mới!</div></div></div><p class="card-note">Toàn cầu qua Supabase Realtime · 2–8 gia tinh</p></div><div id="local-setup" hidden><label for="map-select">Chọn hành trình độc lập</label><select id="map-select"></select><p class="local-description">Chọn số gia tinh. Chơi ngay, không cần mạng.</p><div class="player-count"><button data-count="2" class="active">2 người</button><button data-count="3">3 người</button><button data-count="4">4 người</button><button data-count="5">5 người</button><button data-count="6">6 người</button><button data-count="7">7 người</button><button data-count="8">8 người</button></div><button id="local-start" class="gold-btn">Vào lâu đài <span>✦</span></button><p class="card-note">P1: A D W + X · P2: ← → ↑ + /<br>P3: J L I + O · P4: F H T + Y<br>P5–P8: xem phím bên dưới khi vào game</p></div><div id="lan-setup" hidden><label for="name">Tên gia tinh của bạn</label><input id="name" maxlength="18" placeholder="Ví dụ: Dobby" autocomplete="nickname" value="Dobby"><button id="create" class="gold-btn">Tạo phòng mới <span>✦</span></button><div class="or"><span>hoặc tham gia cùng bạn bè</span></div><div class="join-row"><input id="code" maxlength="6" placeholder="MÃ PHÒNG" aria-label="Mã phòng" autocomplete="off"><button id="join">Vào phòng</button></div><button id="spectate" class="spectate-btn">◉ Xem phòng này</button><p class="card-note">2–8 người chơi · khán giả không chiếm chỗ</p></div><p id="error" role="alert"></p></div></div>
-<div id="waiting" class="waiting" hidden><div class="waiting-card"><div class="eyebrow">HỘI GIA TINH ĐANG TẬP HỢP</div><h2>Chờ các bạn một chút…</h2><p>Chia sẻ mã này để cùng bước vào lâu đài.</p><button id="copy" class="room-code" title="Sao chép mã phòng"><span id="room-code">—</span><small id="copy-label">SAO CHÉP MÃ</small></button><div id="members" class="members"></div><label id="lan-map-label" for="lan-map-select">Chọn hành trình độc lập</label><select id="lan-map-select" aria-label="Chọn hành trình của phòng"></select><button id="start" class="gold-btn" disabled>Bắt đầu cuộc phiêu lưu</button><p id="wait-note">Cần ít nhất 2 gia tinh.</p></div></div>
-<div id="result" class="waiting" hidden><div class="waiting-card"><div class="eyebrow" id="result-eyebrow">KHÔNG AI BỊ BỎ LẠI</div><h2 id="result-title">Một bước gần hơn tự do.</h2><p id="result-copy"></p><div class="score-result"><div id="score-stars" aria-label="Xếp hạng"></div><strong id="result-score">0</strong><span>ĐIỂM CỦA CẢ ĐỘI</span></div><dl id="score-breakdown"></dl><p id="score-best"></p><div id="trans-next-box" class="trans-next-box" hidden><span>Đang tự động chuyển sang:</span><strong id="trans-next-title">Chặng 02: Đại Sảnh Đường</strong><div class="trans-timer-bar"><div id="trans-progress" class="trans-progress"></div></div></div><button id="next" class="gold-btn">Sang phòng tiếp theo</button><button id="result-lobby" class="tiny-btn" style="margin-top:10px;width:100%;border-color:#536c49;background:none;color:#cad2be" hidden>Quay về sảnh</button><p id="result-note"></p></div></div>
-<div id="ended" class="waiting" hidden><div class="waiting-card"><div class="eyebrow">KHÁN ĐÀI GIA TINH</div><h2>Phòng đã kết thúc.</h2><p>Các gia tinh đã rời phòng. Về sảnh để xem một phòng khác nhé.</p><button id="back-lobby" class="gold-btn">Về sảnh</button></div></div><div id="connection" class="connection" hidden role="status">Đang kết nối lại…</div><div id="toast" class="toast" hidden role="status"></div>
-</div>
-<div class="game-footer"><div><span class="gold-star">✦</span><span id="hint">Dây trói nối cả đội. Cùng nhảy, tìm vớ và đến cửa.</span></div><span id="death-count">Không bỏ lại ai</span></div>
-</section>
-<div class="bottom-row"><div class="control-guide"><span class="control-label">ĐIỀU KHIỂN</span><kbd>A</kbd><kbd>D</kbd><span>di chuyển</span><kbd>W</kbd><span>nhảy</span><kbd>X</kbd><span>ném bạn</span></div><div class="room-label" id="room-label">✧ Chơi cùng nhau, thoát cùng nhau.</div></div>
-<div class="touch" id="touch"><button data-key="left" aria-label="Đi trái">←</button><button data-key="right" aria-label="Đi phải">→</button><button data-key="jump" aria-label="Nhảy">↑</button><button data-key="toss" aria-label="Ném bạn">X</button></div>
-<footer><span>Một fan game nhỏ dành cho hội bạn.</span><span>8 map Hogwarts <i>·</i> 1 chiếc vớ tự do <i>·</i> Rất nhiều tiếng cười</span></footer>
-</main>
-<dialog id="help-dialog"><button id="close-help" class="close" aria-label="Đóng">×</button><div class="eyebrow">CẨM NANG GIA TINH</div><h2>Cùng nhau tìm tự do.</h2><p>Mỗi người mở game trên một máy hoặc tab riêng. Một bạn tạo phòng, những người khác nhập mã 6 ký tự.</p><ol><li><b>Thấy vớ? Chạy tới lấy!</b> Sau đó kéo cả hội tới cửa. Không có công tắc, mật mã hay nhảy đúng nhịp.</li><li>Đi trái / phải và nhảy. <b>X ném đồng đội ở gần</b> theo hướng bạn đang nhìn. Phòng LAN dùng A/D/W/X hoặc mũi tên/Space và dấu /.</li><li>Chung bàn phím: P1 <b>A D W · X</b>; P2 <b>← → ↑ · /</b>; P3 <b>J L I · O</b>; P4 <b>F H T · Y</b>. P5 <b>Z C S · V</b>; P6 <b>B M N · ,</b>; P7 <b>1 3 2 · 4</b>; P8 <b>7 9 8 · 0</b>. Phím cuối là ném bạn.</li><li><b>Dây đàn hồi</b> sẽ kéo hội đi cùng. Đệm tím tự bật, sàn bơ trơn, quạt thổi và bí ngô chỉ hất bạn bay. Nhảy lên đầu bạn cũng được!</li><li>Rơi vực thì <b>cả đội hồi sinh sau nửa giây</b> tại cờ gần nhất đã cùng đi qua. Vớ đã nhặt vẫn được giữ. Không mất mạng!</li><li><b>Điểm chung cả đội:</b> mỗi cờ nghỉ +200, tìm vớ +500, cùng thoát +1.000. Khi hoàn thành: thưởng tốc độ tối đa 1.000 (giảm 3 điểm/giây), thưởng ít ngã tối đa 600 (giảm 50 mỗi lần cả đội hồi sinh). Không thưởng ném hay va chạm, không mất điểm đã kiếm. Từ 4.200 điểm đạt 3 sao; từ 3.400 đạt 2 sao; hoàn thành luôn có ít nhất 1 sao.</li><li><b>Muốn cổ vũ?</b> Chọn Phòng LAN, nhập mã phòng rồi bấm <b>Xem phòng này</b>. Có thể vào xem khi phòng đầy hoặc đang chơi; không chiếm chỗ gia tinh.</li><li>Cả hội cùng đến cửa để qua màn. Cảnh vật thay đổi nhịp nhẹ mỗi lượt. Thích nghịch bao lâu cũng được; không có giới hạn thời gian.</li></ol><p class="muted">Bản này chạy trên máy chủ localhost. Với máy khác cùng Wi-Fi, mở địa chỉ IP của máy chủ ở cổng 3017. Nếu kết nối bị mất, giữ tab mở để tự kết nối lại.</p></dialog>
-<script src="supabase.js"></script><script>if(!window.supabase){const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";document.head.appendChild(s);}</script><script src="/engine.js"></script><script src="map-scenes.js"></script><script src="game.js"></script></body></html>
+  <header class="site-header toolbar">
+    <a class="brand" href="/" aria-label="Hogwarts Kẻ Phản Bội Áo Chùng">
+      <span class="brandmark" aria-hidden="true">🪄</span>
+      <div>
+        <span class="brand-name">HOGWARTS · ÁO CHÙNG BÍ ẨN</span>
+        <span class="brand-sub">3D SOCIAL DEDUCTION · 3 PHE · 8 VAI TRÒ</span>
+      </div>
+    </a>
+    <div class="header-right toolbar">
+      <span id="room-code-pill" class="pill-badge" hidden>PHÒNG: <strong id="hud-room-code">---</strong></span>
+      <button id="open-wardrobe" class="pill-btn" type="button">🧙 Đổi Nhà &amp; Áo Chùng</button>
+      <button id="sound-btn" class="icon-btn" type="button" title="Bật/tắt nhạc Celesta &amp; âm thanh phép thuật" aria-label="Bật hoặc tắt âm thanh">♫</button>
+      <button id="help-btn" class="icon-btn" type="button" title="Sổ tay 8 Vai Trò &amp; Luật Chơi" aria-label="Mở sổ tay vai trò và luật chơi">?</button>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- TOP IN-GAME HUD -->
+    <section id="hud-bar" class="hud-bar toolbar" hidden aria-label="Trạng thái trận đấu">
+      <div class="task-meter-wrap">
+        <div class="task-meter-label">
+          <span>📜 TIẾN ĐỘ BÀI TẬP CHUNG TOÀN TRƯỜNG</span>
+          <strong id="task-pct">0%</strong>
+        </div>
+        <div class="task-meter-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="task-progressbar">
+          <div id="task-bar-fill" class="task-bar-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-center toolbar">
+        <span id="my-role-pill" class="role-pill">🪄 Đang nhận mật thư...</span>
+        <span id="location-pill" class="loc-pill">🏰 Đại Sảnh Đường</span>
+        <span id="spectator-badge" class="pill-badge" hidden>👁️ KHÁN GIẢ</span>
+      </div>
+
+      <div class="hud-actions toolbar">
+        <button id="ghost-chat-toggle" type="button" class="tiny-btn" hidden>👻 Kênh Ma</button>
+        <button id="leave-match-btn" type="button" class="tiny-btn danger-outline">Rời ván</button>
+      </div>
+    </section>
+
+    <!-- CRITICAL SABOTAGE BANNER -->
+    <div id="sabotage-banner" class="sabotage-banner" hidden role="status" aria-live="polite">
+      <span id="sabotage-text">⚠️ CẢNH BÁO HẮC ÁM!</span>
+    </div>
+
+    <!-- MAIN 3D STAGE -->
+    <section class="stage-shell" id="stage-box" aria-label="Lâu đài Hogwarts 3D">
+      <canvas id="game-3d" aria-label="Không gian 3D Lâu đài Hogwarts"></canvas>
+      <canvas id="game" width="1280" height="720" aria-label="Lớp sương mù tầm nhìn và thông tin chiến thuật"></canvas>
+
+      <!-- LOBBY OVERLAY -->
+      <div id="lobby" class="lobby-overlay">
+        <div class="lobby-grid">
+          <div class="lobby-hero-card">
+            <div class="eyebrow">AMONG US × GOOSE GOOSE DUCK · THREE.JS 3D DIORAMA</div>
+            <h1>Hợp sức nấu vạc. <em>Bóp nhau tơi bời.</em> Vạch mặt Tử Thần Thực Tử!</h1>
+            <p>Cả trường xúm vào bê nguyên liệu nấu chung Vạc Độc Dược, giữ Cầu Phép qua vực sâu và nhổ Nhân Sâm đồng bộ — nhưng coi chừng kẻ phản bội lén bỏ nấm độc nổ tung vạc, dùng Đa Dịch Thuốc giả dạng bạn thân hoặc lừa cả Đại Sảnh Đường vote nhầm Yêu Tinh Peeves!</p>
+
+            <div class="wizard-profile-box">
+              <div class="avatar-showcase-row">
+                <div class="avatar-medallion">
+                  <canvas id="lobby-avatar-canvas" width="232" height="232" aria-label="Chân dung Phù thủy của bạn"></canvas>
+                </div>
+                <div class="profile-fields-col">
+                  <div class="profile-row">
+                    <div class="field-group">
+                      <label for="player-name">Tên Phù Thủy của bạn</label>
+                      <input id="player-name" type="text" maxlength="16" value="Harry" autocomplete="nickname">
+                    </div>
+                    <div class="field-group">
+                      <label for="house-select">Ký Túc Xá Hogwarts</label>
+                      <select id="house-select">
+                        <option value="0">🦁 Gryffindor (Đỏ Vàng)</option>
+                        <option value="1">🐍 Slytherin (Lục Bạc)</option>
+                        <option value="2">🦅 Ravenclaw (Lam Đồng)</option>
+                        <option value="3">🦡 Hufflepuff (Vàng Đen)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <span class="field-label">Màu Áo Chùng Phép Thuật:</span>
+                    <div id="color-swatches" class="color-swatches" role="group" aria-label="Chọn màu áo chùng"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="feature-pills">
+              <span>🧪 Bỏ độc nổ vạc ẩn danh</span>
+              <span>⚡ Bùa đẩy Depulso bóp team</span>
+              <span>🃏 3 Phe · 8 Vai Trò Khắc Chế</span>
+              <span>🗺️ Bản Đồ Đạo Tặc &amp; Tranh Sáng Mắt</span>
+            </div>
+          </div>
+
+          <div class="lobby-mode-card">
+            <div class="mode-tabs" role="tablist" aria-label="Chế độ mở phòng">
+              <button id="solo-tab" type="button" class="mode-tab active" role="tab" aria-selected="true">⚡ Chơi Ngay (AI Phù Thủy)</button>
+              <button id="online-tab" type="button" class="mode-tab" role="tab" aria-selected="false">🌐 Phòng Nhiều Người</button>
+            </div>
+
+            <!-- QUICK PLAY WITH SMART AI WIZARDS -->
+            <div id="solo-setup" class="mode-pane">
+              <div class="field-group">
+                <label for="solo-bot-count">Tổng sĩ số trận đấu: <strong id="solo-count-label">8 Phù Thủy</strong> (5 Học Sinh · 2 Tử Thần · 1 Trung Lập)</label>
+                <input id="solo-bot-count" type="range" min="5" max="12" value="8">
+              </div>
+              <p class="mode-hint">AI Phù Thủy biết đi gom nguyên liệu nấu vạc, lén bỏ nấm độc, chui Lò Sưởi Floo, hóa giải Nghi Thức Hắc Ám và tung bằng chứng cáo buộc trong Đại Sảnh Đường!</p>
+              <button id="local-start" type="button" class="primary-cta">🪄 Khai Giảng Vào Trận Ngay</button>
+            </div>
+
+            <!-- MULTIPLAYER ROOMS (NODE SSE / LAN + SUPABASE) -->
+            <div id="online-setup" class="mode-pane" hidden>
+              <div class="field-group">
+                <label for="online-max-count">Quy mô phòng (bù AI nếu thiếu người): <strong id="online-count-label">8 Phù Thủy</strong></label>
+                <input id="online-max-count" type="range" min="4" max="12" value="8">
+              </div>
+              <label class="checkbox-row">
+                <input id="online-fill-bots" type="checkbox" checked>
+                <span>Tự động bù thêm AI Phù Thủy cho đủ sĩ số khi bắt đầu</span>
+              </label>
+
+              <button id="online-create" type="button" class="primary-cta">🏰 Tạo Phòng Hogwarts Mới</button>
+
+              <div class="join-strip">
+                <label for="join-code-input" class="sr-only">Mã phòng 6 ký tự</label>
+                <input id="join-code-input" type="text" maxlength="6" placeholder="MÃ PHÒNG (VD: A1B2C3)">
+                <button id="online-join" type="button" class="secondary-btn">Vào Phòng</button>
+                <button id="online-spectate" type="button" class="ghost-btn">👁️ Xem</button>
+              </div>
+
+              <div class="open-rooms-wrap">
+                <div class="open-rooms-head">
+                  <span>Sảnh đang mở trên máy chủ</span>
+                  <button id="refresh-rooms-btn" type="button" class="link-btn">Làm mới</button>
+                </div>
+                <div id="online-rooms-list" class="online-rooms-list">Chưa có phòng mở — hãy tạo phòng đầu tiên!</div>
+              </div>
+
+              <!-- WAITING ROOM ROSTER -->
+              <div id="waiting-room" class="waiting-room" hidden>
+                <div class="waiting-head">
+                  <span>Mã phòng: <strong id="wait-code">------</strong></span>
+                  <span id="wait-count">1/12 người</span>
+                </div>
+                <div id="wait-players" class="wait-players"></div>
+                <div class="waiting-actions">
+                  <button id="host-start-btn" type="button" class="primary-cta">🚀 Bắt Đầu Ván Đấu</button>
+                  <button id="leave-lobby-btn" type="button" class="ghost-btn">Rời Phòng</button>
+                </div>
+              </div>
+            </div>
+
+            <p id="lobby-error" class="error-banner" hidden role="alert"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ROLE REVEAL SPLASH -->
+      <div id="role-splash" class="role-splash" hidden aria-live="assertive">
+        <div class="role-splash-card">
+          <span class="eyebrow">MẬT THƯ CÚ VỌ ĐẦU NĂM HỌC</span>
+          <h2 id="splash-role-title">🪄 Học Sinh Hogwarts</h2>
+          <p id="splash-role-faction" class="splash-faction">PHE HỌC SINH</p>
+          <p id="splash-role-desc">Hợp sức làm nhiệm vụ chung và tìm ra Tử Thần Thực Tử!</p>
+        </div>
+      </div>
+
+      <!-- SURVEILLANCE OVERLAY (Marauder's Map / Portraits / Hospital Vitals) -->
+      <div id="surveillance-panel" class="surveillance-panel" hidden>
+        <div class="surv-header">
+          <h3 id="surv-title">🗺️ Bản Đồ Đạo Tặc</h3>
+          <button id="close-surv-btn" type="button" class="tiny-btn">Đóng (Esc)</button>
+        </div>
+        <div id="surv-body" class="surv-body"></div>
+      </div>
+
+      <!-- DEATH EATER SABOTAGE MENU -->
+      <div id="sabotage-menu" class="sabotage-menu" hidden>
+        <div class="surv-header">
+          <h3>🌑 Niệm Bùa Phá Hoại Toàn Trường</h3>
+          <button id="close-sab-btn" type="button" class="tiny-btn">Đóng</button>
+        </div>
+        <div class="sab-grid">
+          <button type="button" class="sab-btn" data-sab="darkness">
+            <strong>🕯️ Bột Tắt Nến Tức Thì</strong>
+            <small>Thu hẹp tầm nhìn Học Sinh sát chân cho tới khi thắp lại Lò Lửa Thư Viện</small>
+          </button>
+          <button type="button" class="sab-btn" data-sab="doors">
+            <strong>🚪 Khóa Cửa Phòng Hiện Tại (10s)</strong>
+            <small>Đóng sập cửa đá Colloportus nhốt con mồi hoặc chặn người cứu</small>
+          </button>
+          <button type="button" class="sab-btn critical" data-sab="ritual">
+            <strong>🩸 Nghi Thức Hắc Ám (35s Chí Tử)</strong>
+            <small>Ép 2 người giữ đồng thời ở Độc Dược &amp; Nhà Kính — hết giờ Tử Thần thắng luôn!</small>
+          </button>
+          <button type="button" class="sab-btn" data-sab="confundus">
+            <strong>🌑 Bùa Hỗn Loạn Bóng Đen (15s)</strong>
+            <small>Biến tất cả thành bóng áo chùng ẩn danh giống hệt nhau — cực dễ bắn nhầm!</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- GHOST CHAT FLOATING DRAWER -->
+      <aside id="ghost-chat-panel" class="ghost-chat-panel" hidden aria-label="Kênh trò chuyện Hồn Ma">
+        <div class="surv-header">
+          <h3>👻 Kênh Hồn Ma Hogwarts</h3>
+          <button id="close-ghost-chat" type="button" class="tiny-btn">Ẩn</button>
+        </div>
+        <div id="ghost-chat-log" class="chat-messages"></div>
+        <form id="ghost-chat-form" class="chat-input-row">
+          <label for="ghost-chat-input" class="sr-only">Tin nhắn kênh Hồn Ma</label>
+          <input id="ghost-chat-input" type="text" maxlength="140" placeholder="Trò chuyện riêng với các Hồn Ma...">
+          <button type="submit" class="secondary-btn">Gửi</button>
+        </form>
+      </aside>
+
+      <!-- GREAT HALL EMERGENCY MEETING COURTROOM -->
+      <div id="meeting-overlay" class="meeting-overlay" hidden>
+        <div class="meeting-modal">
+          <div class="meeting-header toolbar">
+            <div>
+              <span id="meeting-badge" class="meeting-badge">📢 BÁO ÁN TƯỢNG HÓA ĐÁ</span>
+              <h2 id="meeting-title">Phiên Họp Khẩn Cấp Tại Đại Sảnh Đường</h2>
+            </div>
+            <div class="meeting-clock-box">
+              <span>Thời gian phán quyết</span>
+              <strong id="meeting-timer">42s</strong>
+            </div>
+          </div>
+
+          <div id="seer-clue-banner" class="seer-clue-banner" hidden></div>
+          <div id="meeting-result-banner" class="meeting-result-banner" hidden></div>
+
+          <div class="meeting-columns">
+            <div class="suspects-pane">
+              <div class="pane-label">Chọn nghi phạm để Bỏ Phiếu Trục Xuất (hoặc Bỏ Qua):</div>
+              <div id="vote-grid" class="vote-grid"></div>
+              <div class="vote-footer toolbar">
+                <button id="vote-skip-btn" type="button" class="secondary-btn">🕊️ Bỏ Phiếu Trắng (Skip)</button>
+                <span id="vote-status-hint" class="vote-hint">Chưa bỏ phiếu</span>
+              </div>
+            </div>
+
+            <div class="discussion-pane">
+              <div class="pane-label">⚡ Thẻ Cáo Buộc 1-Chạm (tiện cho cả Điện thoại &amp; PC):</div>
+              <div class="quick-accuse-bar">
+                <label for="qa-intent" class="sr-only">Loại phát biểu</label>
+                <select id="qa-intent">
+                  <option value="NGHI NGỜ">🎯 Nghi ngờ</option>
+                  <option value="NHÂN CHỨNG">👁️ Thấy ở phòng</option>
+                  <option value="BẢO LÃNH">🤝 Đi cùng bảo lãnh</option>
+                </select>
+                <label for="qa-player" class="sr-only">Chọn người chơi</label>
+                <select id="qa-player"></select>
+                <label for="qa-room" class="sr-only">Chọn phòng</label>
+                <select id="qa-room"></select>
+                <button id="qa-send-btn" type="button" class="secondary-btn">Đăng Thẻ</button>
+              </div>
+
+              <div id="chat-log" class="chat-messages" aria-live="polite"></div>
+
+              <form id="chat-form" class="chat-input-row">
+                <label for="chat-input" class="sr-only">Nhập lời biện hộ hoặc suy luận</label>
+                <input id="chat-input" type="text" maxlength="160" placeholder="Nhập suy luận vào Đại Sảnh Đường (Enter để gửi)...">
+                <button type="submit" class="primary-send-btn">Gửi</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- END MATCH VICTORY / UNMASKING OVERLAY -->
+      <div id="result" class="result-overlay" hidden>
+        <div class="result-card">
+          <span class="eyebrow">KẾT THÚC NĂM HỌC TẠI HOGWARTS</span>
+          <h2 id="result-title">🏆 PHE HỌC SINH CHIẾN THẮNG!</h2>
+          <p id="result-reason">Toàn bộ Tử Thần Thực Tử đã bị vạch mặt!</p>
+          <div id="result-roster" class="result-roster"></div>
+          <div class="result-actions toolbar">
+            <button id="play-again-btn" type="button" class="primary-cta">🪄 Chơi Ván Mới</button>
+            <button id="back-lobby-btn" type="button" class="secondary-btn">Về Sảnh Chính</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BOTTOM TACTICAL SPELL & ACTION DECK (PC Hotkeys + 44px Touch Buttons) -->
+    <section id="action-deck" class="action-deck" hidden aria-label="Bảng kỹ năng và tương tác">
+      <button id="act-interact" type="button" class="deck-btn primary-act">
+        <span class="key-hint">E</span>
+        <strong id="act-interact-label">✋ Tương Tác / Nhiệm Vụ</strong>
+      </button>
+      <button id="act-depulso" type="button" class="deck-btn">
+        <span class="key-hint">Space</span>
+        <strong id="act-depulso-label">⚡ Đẩy Depulso</strong>
+      </button>
+      <button id="act-role" type="button" class="deck-btn accent-act">
+        <span class="key-hint">Q</span>
+        <strong id="act-role-label">🔮 Kỹ Năng Vai Trò</strong>
+      </button>
+      <button id="act-kill" type="button" class="deck-btn danger-act" hidden>
+        <span class="key-hint">K</span>
+        <strong id="act-kill-label">🐍 Hóa Đá</strong>
+      </button>
+      <button id="act-special" type="button" class="deck-btn warn-act" hidden>
+        <span class="key-hint">F</span>
+        <strong id="act-special-label">🍄 Bỏ Độc / Lò Floo</strong>
+      </button>
+      <button id="act-sabotage" type="button" class="deck-btn dark-act" hidden>
+        <span class="key-hint">X</span>
+        <strong>🌑 Phá Hoại (4 Bùa)</strong>
+      </button>
+      <button id="act-report" type="button" class="deck-btn report-act">
+        <span class="key-hint">R</span>
+        <strong>📢 Báo Án / Cốc Lửa</strong>
+      </button>
+    </section>
+
+    <!-- MOBILE VIRTUAL JOYSTICK -->
+    <div id="touch" class="mobile-joystick-zone" hidden>
+      <div id="joystick-base" class="joystick-base" aria-label="Cần điều khiển di chuyển">
+        <div id="joystick-stick" class="joystick-stick"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- WARDROBE NATIVE MODAL DIALOG -->
+  <dialog id="wardrobe-dialog" closedby="any" aria-labelledby="wardrobe-title">
+    <div class="dialog-inner">
+      <h2 id="wardrobe-title">🧙 Tủ Áo Chùng &amp; Ký Túc Xá Hogwarts</h2>
+      <p>Chọn màu áo chùng nổi bật để đồng đội nhận ra bạn (hoặc để Bậc Thầy Đa Dịch Thuốc mượn danh!):</p>
+      <div id="modal-color-swatches" class="color-swatches"></div>
+      <form method="dialog" class="dialog-footer">
+        <button type="submit" class="primary-cta" autofocus>Hoàn Tất</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- ROLEBOOK & RULES NATIVE MODAL DIALOG -->
+  <dialog id="guide-dialog" closedby="any" aria-labelledby="guide-title">
+    <div class="dialog-inner wide-dialog">
+      <h2 id="guide-title">📜 Sổ Tay 3 Phe · 8 Vai Trò &amp; Bí Kíp "Bóp Nhau"</h2>
+      <div class="guide-grid">
+        <div class="guide-box">
+          <h3>🎓 Phe Học Sinh (Thắng khi xong 100% bài tập hoặc loại hết Tử Thần)</h3>
+          <ul>
+            <li><strong>⚡ Huynh Trưởng:</strong> Bắn hạ Tử Thần / Kẻ Trộm Hồn. <em>Cẩn thận:</em> Bắn nhầm Học Sinh hoặc Peeves là chính Huynh Trưởng tự bị Hóa Đá!</li>
+            <li><strong>🔥 Song Sinh Weasley:</strong> Học sinh duy nhất chui được vào Lò Sưởi Floo để phục kích.</li>
+            <li><strong>🔮 Tiên Tri:</strong> Soi Tượng Hóa Đá biết hung thủ ra tay bao lâu và chạy hướng nào; bấm Q soi dấu chân.</li>
+          </ul>
+        </div>
+        <div class="guide-box">
+          <h3>🐍 Phe Tử Thần Thực Tử (Ám sát, Bỏ Độc Vạc &amp; 4 Bùa Phá Hoại)</h3>
+          <ul>
+            <li><strong>🧪 Bậc Thầy Đa Dịch:</strong> Bấm Q lấy tóc người cạnh bên, bấm Q lần 2 hóa thành họ suốt 18s để đi bóp vạc hoặc hạ người đổ tội!</li>
+            <li><strong>🧥 Áo Khoác Tàng Hình:</strong> Bấm Q ẩn thân hoàn toàn 10s để lẻn bỏ độc hoặc rút lui.</li>
+            <li><strong>🌀 Kẻ Giấu Xác:</strong> Bấm Q niệm Evanesco xóa Tượng Hóa Đá khỏi hiện trường.</li>
+          </ul>
+        </div>
+        <div class="guide-box">
+          <h3>🃏 Phe Thứ 3 Trung Lập (Thắng Độc Lập Cực Hài!)</h3>
+          <ul>
+            <li><strong>🃏 Yêu Tinh Peeves:</strong> Không giết ai nhưng lén bỏ nấm độc nổ vạc &amp; bắn đẩy Depulso diễn sâu — lừa cả trường vote đuổi mình ở Đại Sảnh Đường là <strong>THẮNG NGAY</strong>!</li>
+            <li><strong>👻 Kẻ Trộm Hồn:</strong> Đi theo la bàn tâm linh hút đủ 2–3 Tượng Hóa Đá trước khi bị báo án là <strong>THẮNG RIÊNG</strong>!</li>
+          </ul>
+        </div>
+        <div class="guide-box">
+          <h3>💥 Phím Tắt &amp; Mẹo Sống Sót</h3>
+          <ul>
+            <li><strong>WASD / Mũi tên:</strong> Di chuyển · <strong>E:</strong> Nhặt nguyên liệu, nấu vạc, xem Bản Đồ Đạo Tặc / Tranh Giám Sát / Sinh Mệnh.</li>
+            <li><strong>Space:</strong> Bắn bùa đẩy <em>Depulso</em> (làm rớt đồ bạn đang bê hoặc hất xuống vực Cầu Thang Xoay!).</li>
+            <li><strong>Hồn Ma Hogwarts:</strong> Khi bị loại vẫn bay xuyên tường phụ làm bài tập và buff khiên <em>Protego</em> cứu đồng đội!</li>
+          </ul>
+        </div>
+      </div>
+      <form method="dialog" class="dialog-footer">
+        <button type="submit" class="primary-cta" autofocus>Đã Hiểu Luật!</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script defer src="supabase.js"></script>
+  <script defer src="/hogwarts-engine.js"></script>
+  <script defer src="hogwarts-audio.js"></script>
+  <script defer src="hogwarts-renderer-3d.js"></script>
+  <script defer src="game.js"></script>
+</body>
+</html>
