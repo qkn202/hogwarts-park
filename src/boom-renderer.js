@@ -14,7 +14,7 @@ import {
   BOSS_BY_ID,
   EMOTE_BY_ID
 } from '../shared/catalog.mjs?v=15.1';
-import { BoomSpriteAtlas } from './boom-sprites.js?v=15.1';
+import { BoomSpriteAtlas } from './boom-sprites.js?v=16.2';
 import {
   SPRITE_SCALE,
   makeSpriteCanvas,

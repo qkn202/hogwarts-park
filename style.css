@@ -5434,76 +5434,114 @@ dialog.adv-dialog::backdrop {
   border: 1px solid color-mix(in srgb, var(--boss-col, #22c55e) 55%, transparent);
 }
 
-/* Visual 4x2 AAA Arena Gallery */
+/* Compact Sleek 2x4 AAA Arena Jewel Grid (crisp aspect-true 15:13 minimaps, zero cropping/blur!) */
 .aaa-lobby .aaa-map-grid {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-block-size: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 0.52rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(4, auto);
+  gap: 0.46rem;
+  align-content: start;
 }
 
 .aaa-lobby .map-pill {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  padding: 0;
-  min-block-size: 0;
-  border-radius: 13px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.46rem 0.62rem 0.46rem 0.48rem;
+  min-block-size: 68px;
+  border-radius: 12px;
   overflow: hidden;
-  background: rgba(7, 17, 38, 0.92);
-  border: 1.5px solid rgba(148, 184, 232, 0.24);
-  box-shadow: 0 6px 16px rgba(2, 8, 22, 0.45);
+  background: linear-gradient(135deg, rgba(13, 26, 54, 0.84) 0%, rgba(7, 15, 34, 0.92) 100%);
+  border: 1px solid rgba(148, 184, 232, 0.2);
+  box-shadow:
+    0 4px 12px rgba(2, 8, 22, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: #f8fafc;
+  text-align: left;
   transition:
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1),
     border-color 0.16s ease,
-    box-shadow 0.2s ease;
+    background 0.16s ease,
+    box-shadow 0.18s ease;
+}
+
+.aaa-lobby .map-pill::before {
+  content: '';
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: 0;
+  inline-size: 3px;
+  border-radius: 0 3px 3px 0;
+  background: transparent;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
 }
 
 .aaa-lobby .map-pill.is-mega {
-  border-color: rgba(245, 196, 81, 0.32);
-  background: rgba(16, 22, 42, 0.92);
+  border-color: rgba(245, 196, 81, 0.26);
+  background: linear-gradient(135deg, rgba(20, 28, 56, 0.86) 0%, rgba(10, 16, 36, 0.94) 100%);
 }
 
 .aaa-lobby .map-pill:hover:not(:disabled) {
-  transform: translate3d(0, -3px, 0);
-  border-color: rgba(254, 240, 138, 0.85);
-  box-shadow: 0 10px 22px rgba(2, 8, 22, 0.62);
+  transform: translate3d(0, -1.5px, 0);
+  border-color: rgba(254, 240, 138, 0.68);
+  background: linear-gradient(135deg, rgba(20, 38, 76, 0.92) 0%, rgba(10, 22, 48, 0.96) 100%);
+  box-shadow: 0 8px 18px rgba(2, 8, 22, 0.52);
 }
 
 .aaa-lobby .map-pill.active {
-  background: rgba(16, 28, 56, 0.96);
-  border: 2px solid #fde047;
+  background: linear-gradient(135deg, rgba(32, 46, 78, 0.96) 0%, rgba(14, 24, 52, 0.98) 100%);
+  border: 1.5px solid #fde047;
   box-shadow:
-    0 0 0 1.5px rgba(254, 240, 138, 0.5),
-    0 10px 24px rgba(245, 158, 11, 0.34);
-  transform: translate3d(0, -2px, 0);
+    0 0 0 1px rgba(254, 240, 138, 0.42),
+    0 8px 20px rgba(245, 158, 11, 0.24),
+    inset 0 1px 0 rgba(254, 240, 138, 0.28);
+  transform: translate3d(0, -1px, 0);
+}
+
+.aaa-lobby .map-pill.active::before {
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.8);
 }
 
 .map-visual-wrap {
   position: relative;
-  flex: 1 1 0;
-  min-block-size: 74px;
+  flex: 0 0 auto;
+  inline-size: 68px;
+  aspect-ratio: 15 / 13;
+  block-size: auto;
+  min-block-size: 0;
+  border-radius: 8px;
   overflow: hidden;
-  background: #08142c;
+  background: #061024;
+  border: 1.5px solid rgba(148, 184, 232, 0.34);
+  box-shadow: 0 2px 8px rgba(2, 8, 22, 0.52);
+}
+
+.aaa-lobby .map-pill.is-mega .map-visual-wrap {
+  border-color: rgba(245, 196, 81, 0.44);
+}
+
+.aaa-lobby .map-pill.active .map-visual-wrap {
+  border-color: #fde047;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.38);
 }
 
 .map-visual-wrap::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(4, 10, 24, 0.36) 0%, transparent 38%, rgba(4, 10, 24, 0.72) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, transparent 45%, rgba(4, 10, 24, 0.24) 100%);
   pointer-events: none;
 }
 
 .aaa-lobby .map-thumb {
   inline-size: 100%;
   block-size: 100%;
-  object-fit: cover;
+  object-fit: fill;
   border: 0;
   border-radius: 0;
   display: block;
@@ -5511,92 +5549,187 @@ dialog.adv-dialog::backdrop {
 
 .map-order-tag {
   position: absolute;
-  inset-block-start: 6px;
-  inset-inline-start: 6px;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
   z-index: 2;
-  font-size: 0.56rem;
+  font-size: 0.5rem;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  padding: 0.08rem 0.34rem;
-  border-radius: 6px;
-  background: rgba(4, 11, 26, 0.82);
-  color: #cbd5e1;
+  line-height: 1.1;
+  padding: 0.06rem 0.24rem;
+  border-radius: 4px;
+  background: rgba(4, 11, 26, 0.86);
+  color: #e2e8f0;
   border: 1px solid rgba(255, 255, 255, 0.22);
 }
 
 .aaa-lobby .map-pill.active .map-order-tag {
-  background: #f59e0b;
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
   color: #2b1202;
-  border-color: #fef08a;
-}
-
-.aaa-lobby .map-visual-wrap .map-size-badge {
-  position: absolute;
-  inset-block-start: 6px;
-  inset-inline-end: 6px;
-  z-index: 2;
-  margin: 0;
-  font-size: 0.54rem;
-  padding: 0.12rem 0.38rem;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-.aaa-lobby .map-size-badge.classic {
-  background: rgba(14, 116, 214, 0.92);
-  color: #ffffff;
-  border-color: rgba(186, 230, 253, 0.72);
+  border-color: #ffffff;
 }
 
 .aaa-lobby .map-meta {
-  flex: 0 0 auto;
-  padding: 0.34rem 0.46rem;
-  background: rgba(6, 15, 34, 0.94);
-  border-block-start: 1px solid rgba(148, 184, 232, 0.16);
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.16rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
 .aaa-lobby .map-pill.active .map-meta {
-  background: linear-gradient(90deg, rgba(245, 158, 11, 0.24) 0%, rgba(12, 24, 52, 0.96) 100%);
-  border-block-start-color: rgba(254, 240, 138, 0.42);
+  background: transparent;
+}
+
+.map-meta-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.36rem;
+  min-inline-size: 0;
 }
 
 .aaa-lobby .map-pill .map-title {
-  font-size: 0.65rem;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font-size: 0.74rem;
   font-weight: 900;
-  letter-spacing: -0.02em;
-  color: #f8fafc;
+  letter-spacing: -0.015em;
+  line-height: 1.18;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .aaa-lobby .map-pill.active .map-title {
   color: #fef08a;
 }
 
-/* Selected Arena Tactical Briefing Bar */
-.aaa-map-briefing {
+.aaa-lobby .map-meta .map-size-badge {
   flex: 0 0 auto;
-  display: flex;
+  margin: 0;
+  font-size: 0.54rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  padding: 0.16rem 0.38rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.aaa-lobby .map-size-badge.classic {
+  background: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(125, 211, 252, 0.42);
+}
+
+.aaa-lobby .map-size-badge.mega {
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
+  color: #3b1902;
+  border: 1px solid rgba(255, 251, 235, 0.72);
+}
+
+.map-tag {
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aaa-lobby .map-pill.active .map-tag {
+  color: #dbeafe;
+}
+
+/* Selected Arena Tactical Spotlight Briefing Card (fills remaining Desktop height harmoniously; compact strip on mobile!) */
+.aaa-map-briefing {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 0.46rem;
-  padding: 0.42rem 0.64rem;
-  border-radius: 11px;
-  background: rgba(5, 13, 30, 0.8);
-  border: 1px solid rgba(245, 196, 81, 0.32);
+  gap: 0.9rem;
+  padding: 0.72rem 0.92rem;
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 12% 50%, rgba(245, 196, 81, 0.12) 0%, transparent 56%),
+    linear-gradient(135deg, rgba(10, 22, 48, 0.9) 0%, rgba(5, 12, 28, 0.94) 100%);
+  border: 1px solid rgba(245, 196, 81, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 8px 20px rgba(2, 8, 22, 0.42);
   min-inline-size: 0;
   overflow: hidden;
 }
 
-.brief-badge {
-  flex: 0 0 auto;
+.brief-preview-frame {
+  position: relative;
+  inline-size: clamp(132px, 16dvh, 178px);
+  aspect-ratio: 15 / 13;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #061024;
+  border: 2px solid rgba(253, 224, 71, 0.72);
+  box-shadow:
+    0 0 18px rgba(245, 158, 11, 0.24),
+    0 6px 16px rgba(2, 8, 22, 0.58);
+}
+
+.brief-preview-canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.brief-preview-order {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-start: 6px;
   font-size: 0.58rem;
   font-weight: 900;
-  padding: 0.14rem 0.44rem;
+  font-variant-numeric: tabular-nums;
+  padding: 0.1rem 0.36rem;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
+  color: #2b1202;
+  border: 1px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.brief-body {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+}
+
+.brief-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+  min-inline-size: 0;
+}
+
+.brief-badge {
+  flex: 0 0 auto;
+  font-size: 0.6rem;
+  font-weight: 900;
+  padding: 0.16rem 0.48rem;
   border-radius: 999px;
   white-space: nowrap;
 }
 .brief-badge.classic {
   background: rgba(2, 132, 199, 0.28);
   color: #7dd3fc;
-  border: 1px solid rgba(125, 211, 252, 0.45);
+  border: 1px solid rgba(125, 211, 252, 0.48);
 }
 .brief-badge.mega {
   background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
@@ -5604,18 +5737,18 @@ dialog.adv-dialog::backdrop {
 }
 
 .brief-title {
-  flex: 0 0 auto;
-  font-size: 0.74rem;
+  flex: 0 1 auto;
+  font-size: 0.96rem;
   font-weight: 900;
   color: var(--aaa-gold-hi);
-  white-space: nowrap;
+  letter-spacing: -0.01em;
 }
 
 .brief-boss-pill {
   flex: 0 0 auto;
-  font-size: 0.62rem;
+  font-size: 0.64rem;
   font-weight: 900;
-  padding: 0.1rem 0.46rem;
+  padding: 0.12rem 0.48rem;
   border-radius: 999px;
   color: #ffffff;
   background: color-mix(in srgb, var(--boss-col, #22c55e) 36%, rgba(6, 14, 34, 0.85));
@@ -5624,14 +5757,23 @@ dialog.adv-dialog::backdrop {
 }
 
 .brief-gimmick {
-  flex: 1 1 auto;
-  min-inline-size: 0;
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  line-height: 1.35;
+}
+
+.brief-sub {
+  margin: 0;
   font-size: 0.68rem;
-  font-weight: 700;
-  color: #cbd5e1;
-  white-space: nowrap;
+  font-weight: 600;
+  color: #94a3b8;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ==================== AAA ADVENTURE 777 & ONLINE RE-THEME ==================== */
@@ -5848,17 +5990,21 @@ dialog.adv-dialog::backdrop {
 }
 
 .aaa-lobby .menu-shell.online-mode .aaa-map-grid {
-  gap: 0.4rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, auto);
+  gap: 0.36rem;
 }
 
 .aaa-lobby .menu-shell.online-mode .map-pill {
-  padding: 0;
-  gap: 0;
+  padding: 0.28rem 0.4rem 0.28rem 0.32rem;
+  gap: 0.38rem;
+  min-block-size: 46px;
 }
 
 .aaa-lobby .menu-shell.online-mode .map-visual-wrap {
-  min-block-size: 62px;
-  max-block-size: 74px;
+  inline-size: 42px;
+  min-block-size: 0;
+  max-block-size: none;
 }
 
 .aaa-lobby .menu-shell.online-mode .map-thumb {
@@ -5867,11 +6013,22 @@ dialog.adv-dialog::backdrop {
 }
 
 .aaa-lobby .menu-shell.online-mode .map-meta {
-  padding: 0.24rem 0.38rem;
+  padding: 0;
+}
+
+.aaa-lobby .menu-shell.online-mode .map-meta-top {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.14rem;
 }
 
 .aaa-lobby .menu-shell.online-mode .map-pill .map-title {
   font-size: 0.62rem;
+  max-inline-size: 100%;
+}
+
+.aaa-lobby .menu-shell.online-mode .map-tag {
+  display: none;
 }
 
 .aaa-lobby .menu-shell.online-mode .aaa-map-briefing {
@@ -6148,7 +6305,11 @@ dialog.aaa-controls-dialog::backdrop {
     block-size: 100%;
   }
   .aaa-lobby .map-pill {
-    padding: 0;
+    padding: 0.34rem 0.5rem 0.34rem 0.38rem;
+    min-block-size: 52px;
+  }
+  .aaa-lobby .map-visual-wrap {
+    inline-size: 56px;
   }
 }
 
@@ -6223,14 +6384,33 @@ dialog.aaa-controls-dialog::backdrop {
     inline-size: 32px;
     block-size: 32px;
   }
-  .map-visual-wrap {
-    min-block-size: 58px;
+  .aaa-lobby .map-pill {
+    padding: 0.28rem 0.44rem 0.28rem 0.34rem;
+    min-block-size: 48px;
+    gap: 0.46rem;
+  }
+  .aaa-lobby .map-visual-wrap {
+    inline-size: 50px;
   }
   .aaa-lobby .map-meta {
-    padding: 0.24rem 0.38rem;
+    padding: 0;
   }
   .aaa-map-briefing {
-    padding: 0.3rem 0.5rem;
+    padding: 0.42rem 0.62rem;
+    gap: 0.64rem;
+  }
+  .brief-preview-frame {
+    inline-size: 98px;
+    border-radius: 8px;
+  }
+  .brief-title {
+    font-size: 0.8rem;
+  }
+  .brief-gimmick {
+    font-size: 0.68rem;
+  }
+  .brief-sub {
+    display: none;
   }
   .aaa-lobby .aaa-launch-dock {
     padding: 0.38rem 0.64rem;
@@ -6241,8 +6421,9 @@ dialog.aaa-controls-dialog::backdrop {
     min-inline-size: 196px;
   }
   .aaa-lobby .menu-shell.online-mode .map-visual-wrap {
-    min-block-size: 40px;
-    max-block-size: 46px;
+    inline-size: 36px;
+    min-block-size: 0;
+    max-block-size: none;
   }
   .aaa-lobby .open-rooms-list {
     max-block-size: 96px;
@@ -6335,25 +6516,41 @@ dialog.aaa-controls-dialog::backdrop {
   .aaa-lobby .aaa-map-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto;
+    gap: 0.42rem;
+  }
+  .aaa-lobby .menu-shell.online-mode .aaa-map-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .aaa-lobby .map-pill {
-    padding: 0;
+    padding: 0.36rem 0.48rem 0.36rem 0.38rem;
+    min-block-size: 54px;
+    gap: 0.48rem;
   }
-  .map-visual-wrap {
+  .aaa-lobby .map-visual-wrap {
     flex: 0 0 auto;
-    block-size: 86px;
-    min-block-size: 86px;
+    inline-size: 54px;
+    block-size: auto;
+    min-block-size: 0;
   }
   .aaa-lobby .map-thumb {
     inline-size: 100%;
     block-size: 100%;
   }
   .aaa-map-briefing {
-    flex-wrap: wrap;
-    row-gap: 0.26rem;
+    flex: 0 0 auto;
+    display: block;
+    padding: 0.46rem 0.62rem;
+  }
+  .brief-preview-frame,
+  .brief-sub {
+    display: none;
+  }
+  .brief-title {
+    font-size: 0.78rem;
   }
   .brief-gimmick {
-    flex-basis: 100%;
+    font-size: 0.68rem;
+    color: #cbd5e1;
     white-space: normal;
   }
   .aaa-lobby .aaa-launch-dock {
@@ -6402,6 +6599,34 @@ dialog.aaa-controls-dialog::backdrop {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .aaa-ghost-btn {
+    display: none;
+  }
+  .aaa-lobby .aaa-map-grid {
+    gap: 0.36rem;
+  }
+  .aaa-lobby .map-pill {
+    padding: 0.32rem 0.4rem 0.32rem 0.34rem;
+    min-block-size: 50px;
+    gap: 0.4rem;
+  }
+  .aaa-lobby .map-visual-wrap {
+    inline-size: 44px;
+    border-radius: 7px;
+  }
+  .aaa-lobby .map-meta-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.16rem;
+  }
+  .aaa-lobby .map-pill .map-title {
+    font-size: 0.67rem;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.15;
+  }
+  .aaa-lobby .map-tag {
     display: none;
   }
 }
