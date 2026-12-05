@@ -1096,11 +1096,22 @@ export class BoomHUD {
     }
 
     this.el.mapBriefingBar.innerHTML = `
-      <span class="brief-badge ${showMega ? 'mega' : 'classic'}">${escHtml(sizeLabel)}</span>
-      <strong class="brief-title">${m.order}. ${escHtml(m.name)}</strong>
-      ${bossHint}
-      <span class="brief-gimmick">${escHtml(m.gimmick || m.subtitle)}</span>
+      <div class="brief-preview-frame" aria-hidden="true">
+        <canvas class="brief-preview-canvas" width="300" height="260"></canvas>
+        <span class="brief-preview-order">0${m.order}</span>
+      </div>
+      <div class="brief-body">
+        <div class="brief-head">
+          <span class="brief-badge ${showMega ? 'mega' : 'classic'}">${escHtml(sizeLabel)}</span>
+          <strong class="brief-title">${m.order}. ${escHtml(m.name)}</strong>
+          ${bossHint}
+        </div>
+        <p class="brief-gimmick">${escHtml(m.gimmick || m.subtitle)}</p>
+        <p class="brief-sub">${escHtml(m.subtitle || '')}</p>
+      </div>
     `;
+    const previewCv = this.el.mapBriefingBar.querySelector('.brief-preview-canvas');
+    if (previewCv) this.atlas.drawMapThumbnail(previewCv, m);
   }
 
   renderMapStrip() {
@@ -1116,23 +1127,39 @@ export class BoomHUD {
       return;
     }
 
+    const MAP_SHORT_TAGS = {
+      quidditch_village: 'Bụi rậm ẩn thân',
+      diagon_alley: 'Băng chuyền & Pháo nổ',
+      potions_dungeon: 'Cổng Floo & Rào pha lê',
+      great_hall_boss: 'Sân rộng · Săn Trùm',
+      hogsmeade_snow: 'Tường băng & Sàn trượt',
+      forbidden_forest: 'Rừng bụi & Rào pha lê',
+      quidditch_stadium: 'Trụ Bludger bật bom',
+      triwizard_maze: 'Mê cung · Cúp ở tâm'
+    };
+
     this.el.mapStrip.innerHTML = '';
     MAPS.forEach((m, idx) => {
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.className = `map-pill${m.isMega ? ' is-mega' : ''}`;
       pill.dataset.mapIdx = String(idx);
-      const sizeLabel = m.isMega ? '31×25 · 20P' : `${m.width}×${m.height}`;
+      const fullSizeLabel = m.isMega ? '31×25 · 20P' : `${m.width}×${m.height}`;
+      const compactSizeLabel = m.isMega ? '20P' : `${m.width}×${m.height}`;
       const badgeCls = m.isMega ? 'mega' : 'classic';
-      pill.title = `${m.order}. ${m.name} (${sizeLabel}) — ${m.subtitle}`;
+      const shortTag = MAP_SHORT_TAGS[m.id] || m.gimmick || m.subtitle;
+      pill.title = `${m.order}. ${m.name} (${fullSizeLabel}) — ${m.subtitle}`;
       pill.innerHTML = `
         <div class="map-visual-wrap">
-          <canvas class="map-thumb" width="240" height="148"></canvas>
+          <canvas class="map-thumb" width="150" height="130"></canvas>
           <span class="map-order-tag">0${m.order}</span>
-          <span class="map-size-badge ${badgeCls}">${sizeLabel}</span>
         </div>
         <div class="map-meta">
-          <strong class="map-title">${escHtml(m.name)}</strong>
+          <div class="map-meta-top">
+            <strong class="map-title">${escHtml(m.name)}</strong>
+            <span class="map-size-badge ${badgeCls}">${compactSizeLabel}</span>
+          </div>
+          <span class="map-tag">${escHtml(shortTag)}</span>
         </div>
       `;
       this.atlas.drawMapThumbnail(pill.querySelector('canvas'), m);
@@ -1586,16 +1613,19 @@ export class BoomHUD {
       const m = MAPS[idx];
       if (!m) return;
       const showMega = Boolean(m.isMega || isRoyaleBadges);
-      const sizeLabel = showMega
+      const fullSizeLabel = showMega
         ? (isBossMode ? '31×25 · 4P' : '31×25 · 20P')
+        : `${m.width}×${m.height}`;
+      const compactSizeLabel = showMega
+        ? (isBossMode ? '31×25' : '20P')
         : `${m.width}×${m.height}`;
       const badge = pill.querySelector('.map-size-badge');
       if (badge) {
-        badge.textContent = sizeLabel;
+        badge.textContent = compactSizeLabel;
         badge.classList.toggle('mega', showMega);
         badge.classList.toggle('classic', !showMega);
       }
-      pill.title = `${m.order}. ${m.name} (${sizeLabel}) — ${m.subtitle}`;
+      pill.title = `${m.order}. ${m.name} (${fullSizeLabel}) — ${m.subtitle}`;
     });
   }
 

@@ -2,11 +2,11 @@
 import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID } from '../shared/catalog.mjs?v=15.1';
 import { MAPS } from '../shared/maps.mjs?v=15.1';
 import * as Engine from '../shared/boom-engine.mjs?v=15.1';
-import * as BoomSprites from './boom-sprites.js?v=15.1';
-import { BoomRenderer } from './boom-renderer.js?v=16.1';
+import * as BoomSprites from './boom-sprites.js?v=16.2';
+import { BoomRenderer } from './boom-renderer.js?v=16.2';
 import { BoomAudio } from './audio.js?v=16.1';
 import { BoomNetClient } from './net.js?v=15.1';
-import { BoomHUD } from './hud.js?v=16.1';
+import { BoomHUD } from './hud.js?v=16.2';
 import { ADVENTURE_TOTAL_STAGES } from '../shared/adventure-data.mjs?v=15.1';
 import {
   loadAdventureProgress,

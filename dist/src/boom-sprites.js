@@ -3007,6 +3007,11 @@ export class BoomSpriteAtlas {
             ctx.fillStyle = map.palette.solidTop;
           }
           ctx.fillRect(x * tw + padBlock, y * th + padBlock * 0.5, Math.max(1.5, tw - padBlock * 2), Math.max(1.5, th - padBlock));
+          // Subtle bottom depth lip for crisp jewel-like miniature tiles
+          if (th >= 3.5) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+            ctx.fillRect(x * tw + padBlock, (y + 1) * th - Math.max(1, th * 0.22), Math.max(1.5, tw - padBlock * 2), Math.max(1, th * 0.18));
+          }
         } else if (t === TILE.SOFT) {
           ctx.fillStyle = map.palette.softTop;
           ctx.fillRect(x * tw + padSoft, y * th + padSoft, Math.max(1.2, tw - padSoft * 2), Math.max(1.2, th - padSoft * 2));
@@ -3102,8 +3107,8 @@ export class BoomSpriteAtlas {
       const crest = this.assets.get('tile.greathall.medallion');
       if (crest) {
         ctx.save();
-        ctx.globalAlpha = 0.5;
-        const sz = tw * (isMega ? 5.6 : 3.8);
+        ctx.globalAlpha = 0.62;
+        const sz = Math.min(w, h) * (isMega ? 0.36 : 0.34);
         ctx.drawImage(crest, (midX + 0.5) * tw - sz * 0.5, (midY + 0.5) * th - sz * 0.5, sz, sz);
         ctx.restore();
       } else {
@@ -3116,6 +3121,11 @@ export class BoomSpriteAtlas {
         ctx.stroke();
       }
     }
+
+    // Crisp subtle inner edge bevel so every tactical miniature pops cleanly inside dark cards
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(0.75, 0.75, w - 1.5, h - 1.5);
   }
 }
 
