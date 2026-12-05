@@ -1,8 +1,8 @@
-// HOGWARTS BOOM ONLINE v16.0 — Subpath-Safe PWA Service Worker
+// HOGWARTS BOOM ONLINE v16.1 — Subpath-Safe PWA Service Worker
 // Never intercepts /api/* (REST, SSE, WebSocket) or sw.js.
 // Network-first for HTML/CSS/JS/shared; Stale-While-Revalidate for assets/*.png|webp & favicon.svg.
 
-const CACHE_NAME = 'hogwarts-boom-v16.0';
+const CACHE_NAME = 'hogwarts-boom-v16.1';
 const SHELL_PRECACHE = [
   './',
   './index.html',

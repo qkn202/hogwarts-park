@@ -372,11 +372,19 @@ export class BoomRenderer {
     this.dartTrails = new Map();
     this.floorCache = new Map();
 
-    // Dynamic world dimensions + Smooth 60 FPS Follow-Camera & Spectator state (15x13 locked at 0,0; 31x25 smooth follow!)
+    // Dynamic world dimensions + Smooth 60 FPS Follow-Camera, Mobile Dynamic Zoom & Spectator state
     this.gridW = GRID_W;
     this.gridH = GRID_H;
     this.worldW = CANVAS_W;
     this.worldH = CANVAS_H;
+    this.viewW = CANVAS_W;
+    this.viewH = CANVAS_H;
+    this.renderScaleX = SPRITE_SCALE;
+    this.renderScaleY = SPRITE_SCALE;
+    this.isMobileViewport = false;
+    this.mobileZoomMode = 'zoom'; // 'zoom' (default enlarged mobile view) | 'fit' (full classic view)
+    this.viewportCssW = 0;
+    this.viewportCssH = 0;
     this.camX = 0;
     this.camY = 0;
     this.camInitialized = false;
@@ -514,12 +522,82 @@ export class BoomRenderer {
     return { x: p.x, y: p.y };
   }
 
+  setViewportProfile({ isMobile = false, zoomMode = 'zoom', cssW = 0, cssH = 0 } = {}) {
+    this.isMobileViewport = Boolean(isMobile);
+    this.mobileZoomMode = zoomMode === 'fit' ? 'fit' : 'zoom';
+    if (cssW > 0) this.viewportCssW = cssW;
+    if (cssH > 0) this.viewportCssH = cssH;
+  }
+
+  syncRenderViewport(worldW, worldH) {
+    const liveCssW = this.canvas?.clientWidth || this.viewportCssW;
+    const liveCssH = this.canvas?.clientHeight || this.viewportCssH;
+
+    if (!this.isMobileViewport || this.mobileZoomMode === 'fit' || liveCssW < 80 || liveCssH < 80) {
+      this.viewW = CANVAS_W;
+      this.viewH = CANVAS_H;
+      this.renderScaleX = SPRITE_SCALE;
+      this.renderScaleY = SPRITE_SCALE;
+      const stdW = CANVAS_W * SPRITE_SCALE;
+      const stdH = CANVAS_H * SPRITE_SCALE;
+      if (this.canvas.width !== stdW || this.canvas.height !== stdH) {
+        this.canvas.width = stdW;
+        this.canvas.height = stdH;
+      }
+      return;
+    }
+
+    const aspect = liveCssW / Math.max(1, liveCssH);
+    const isPortrait = aspect < 1;
+    // Enlarge in-game tiles to ~47 CSS px on portrait phones & ~44 CSS px on landscape phones (~1.8x-2x larger!)
+    const targetTileCss = isPortrait ? 47 : 44;
+    let viewW = (liveCssW / targetTileCss) * TILE_PX;
+    let viewH = viewW / aspect;
+
+    // Guarantee at least ~7.2 tiles on the narrower axis so player always has fair blast awareness
+    const minSpan = TILE_PX * 7.2;
+    const curMin = Math.min(viewW, viewH);
+    if (curMin < minSpan) {
+      const k = minSpan / Math.max(1, curMin);
+      viewW *= k;
+      viewH *= k;
+    }
+
+    // Never zoom out past the arena edges (zero empty margins around the map!)
+    if (viewW > worldW) {
+      const k = worldW / viewW;
+      viewW = worldW;
+      viewH *= k;
+    }
+    if (viewH > worldH) {
+      const k = worldH / viewH;
+      viewH = worldH;
+      viewW *= k;
+    }
+
+    viewW = Math.max(TILE_PX * 5, Math.min(worldW, viewW));
+    viewH = Math.max(TILE_PX * 5, Math.min(worldH, viewH));
+
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 2);
+    const backW = Math.max(320, Math.min(1600, Math.round(liveCssW * dpr)));
+    const backH = Math.max(280, Math.min(1600, Math.round(liveCssH * dpr)));
+    if (Math.abs(this.canvas.width - backW) > 1 || Math.abs(this.canvas.height - backH) > 1) {
+      this.canvas.width = backW;
+      this.canvas.height = backH;
+    }
+
+    this.viewW = viewW;
+    this.viewH = viewH;
+    this.renderScaleX = this.canvas.width / viewW;
+    this.renderScaleY = this.canvas.height / viewH;
+  }
+
   getCameraRect() {
     return {
       x: this.camX,
       y: this.camY,
-      w: CANVAS_W,
-      h: CANVAS_H,
+      w: this.viewW,
+      h: this.viewH,
       worldW: this.worldW,
       worldH: this.worldH
     };
@@ -528,16 +606,16 @@ export class BoomRenderer {
   isInView(px, py, pad = 72) {
     return (
       px >= this.camX - pad &&
-      px <= this.camX + CANVAS_W + pad &&
+      px <= this.camX + this.viewW + pad &&
       py >= this.camY - pad &&
-      py <= this.camY + CANVAS_H + pad
+      py <= this.camY + this.viewH + pad
     );
   }
 
-  isNearCamera(px, py, radius = CANVAS_W * 0.78) {
-    if (this.worldW <= CANVAS_W && this.worldH <= CANVAS_H) return true;
-    const cx = this.camX + CANVAS_W * 0.5;
-    const cy = this.camY + CANVAS_H * 0.5;
+  isNearCamera(px, py, radius = Math.max(this.viewW, this.viewH) * 0.82) {
+    if (this.worldW <= this.viewW + 0.5 && this.worldH <= this.viewH + 0.5) return true;
+    const cx = this.camX + this.viewW * 0.5;
+    const cy = this.camY + this.viewH * 0.5;
     return Math.abs(px - cx) <= radius && Math.abs(py - cy) <= radius;
   }
 
@@ -2662,8 +2740,8 @@ export class BoomRenderer {
         const bursts = (ev.count || 2) >= 3 ? [0.24, 0.50, 0.76] : [0.32, 0.68];
         const fwCols = ['#fde047', '#facc15', '#ffffff', '#fb923c', '#38bdf8'];
         for (let bi = 0; bi < bursts.length; bi++) {
-          const cx = this.camX + CANVAS_W * bursts[bi];
-          const cy = this.camY + CANVAS_H * (0.24 + (bi % 2) * 0.12);
+          const cx = this.camX + this.viewW * bursts[bi];
+          const cy = this.camY + this.viewH * (0.24 + (bi % 2) * 0.12);
           for (let k = 0; k < 14; k++) {
             const a = (k / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
             const sp = 62 + Math.random() * 98;
@@ -4088,7 +4166,7 @@ export class BoomRenderer {
     const pillW = Math.max(54, textW + iconW + 16);
     const pillH = 21;
 
-    const bx = Math.max(this.camX + pillW * 0.5 + 4, Math.min(this.camX + CANVAS_W - pillW * 0.5 - 4, anchorX));
+    const bx = Math.max(this.camX + pillW * 0.5 + 4, Math.min(this.camX + this.viewW - pillW * 0.5 - 4, anchorX));
     const by = Math.max(this.camY + pillH + 5, anchorY + bob);
 
     ctx.globalAlpha = alpha;
@@ -5130,20 +5208,23 @@ export class BoomRenderer {
   }
 
   /**
-   * Computes smooth 60 FPS Follow-Camera position for Mega 31x25 arenas (locked at 0,0 for classic 15x13!).
+   * Computes smooth 60 FPS Follow-Camera position for Mega 31x25 arenas AND Mobile Zoomed viewports!
    */
   updateCamera(map, snap, myId, dt, gridW, gridH, worldW, worldH, isOnline = false) {
+    const viewW = this.viewW || CANVAS_W;
+    const viewH = this.viewH || CANVAS_H;
     const isMegaWorld = worldW > CANVAS_W || worldH > CANVAS_H;
+    const hasFollowCam = worldW > viewW + 0.5 || worldH > viewH + 0.5;
     const players = snap.players || [];
 
-    if (!isMegaWorld) {
+    if (!hasFollowCam) {
       this.camX = 0;
       this.camY = 0;
       this.camInitialized = false;
       this.lastFollowId = myId;
-      this.lastCameraKey = `${map.id}:${gridW}x${gridH}`;
+      this.lastCameraKey = `${map.id}:${gridW}x${gridH}:${Math.round(viewW)}x${Math.round(viewH)}`;
       this.lastRenderStatus = snap.status || '';
-      return { camX: 0, camY: 0, isMegaWorld: false, spectating: false, followId: myId };
+      return { camX: 0, camY: 0, isMegaWorld, hasFollowCam: false, spectating: false, followId: myId };
     }
 
     const me = players.find((p) => p.id === myId);
@@ -5163,8 +5244,8 @@ export class BoomRenderer {
         const living = players.filter((p) => p.status !== 'dead');
         if (living.length) {
           // Pick nearest living wizard to current camera center so camera transitions calmly!
-          const curCx = (this.camX + CANVAS_W * 0.5) / TILE_PX;
-          const curCy = (this.camY + CANVAS_H * 0.5 - TOP_PAD) / TILE_PX;
+          const curCx = (this.camX + viewW * 0.5) / TILE_PX;
+          const curCy = (this.camY + viewH * 0.5 - TOP_PAD) / TILE_PX;
           let best = living[0];
           let bestD = Infinity;
           for (const lp of living) {
@@ -5181,15 +5262,15 @@ export class BoomRenderer {
       }
     }
 
-    const maxCamX = Math.max(0, worldW - CANVAS_W);
-    const maxCamY = Math.max(0, worldH - CANVAS_H);
+    const maxCamX = Math.max(0, worldW - viewW);
+    const maxCamY = Math.max(0, worldH - viewH);
     const targetPos = target ? this.getPlayerDisplayPos(target, isOnline) : null;
     const targetPxX = targetPos ? targetPos.x * TILE_PX : worldW * 0.5;
     const targetPxY = targetPos ? (TOP_PAD + targetPos.y * TILE_PX) : worldH * 0.5;
-    const desiredX = Math.max(0, Math.min(maxCamX, targetPxX - CANVAS_W * 0.5));
-    const desiredY = Math.max(0, Math.min(maxCamY, targetPxY - CANVAS_H * 0.5));
+    const desiredX = Math.max(0, Math.min(maxCamX, targetPxX - viewW * 0.5));
+    const desiredY = Math.max(0, Math.min(maxCamY, targetPxY - viewH * 0.5));
 
-    const camKey = `${map.id}:${gridW}x${gridH}`;
+    const camKey = `${map.id}:${gridW}x${gridH}:${Math.round(viewW)}x${Math.round(viewH)}`;
     const matchRestarted = snap.status === 'countdown' && this.lastRenderStatus !== 'countdown';
     if (!this.camInitialized || camKey !== this.lastCameraKey || matchRestarted) {
       this.camX = desiredX;
@@ -5197,7 +5278,7 @@ export class BoomRenderer {
       this.camInitialized = true;
       this.lastCameraKey = camKey;
     } else {
-      const alpha = 1 - Math.exp(-9 * dt);
+      const alpha = 1 - Math.exp(-10 * dt);
       this.camX += (desiredX - this.camX) * alpha;
       this.camY += (desiredY - this.camY) * alpha;
     }
@@ -5208,9 +5289,9 @@ export class BoomRenderer {
     this.lastRenderStatus = snap.status || '';
 
     // Half-pixel snap matches 2x HiDPI backing grid cleanly without tile shimmer!
-    const snapCamX = Math.round(this.camX * SPRITE_SCALE) / SPRITE_SCALE;
-    const snapCamY = Math.round(this.camY * SPRITE_SCALE) / SPRITE_SCALE;
-    return { camX: snapCamX, camY: snapCamY, isMegaWorld: true, spectating, followId: this.lastFollowId };
+    const snapCamX = Math.max(0, Math.min(maxCamX, Math.round(this.camX * SPRITE_SCALE) / SPRITE_SCALE));
+    const snapCamY = Math.max(0, Math.min(maxCamY, Math.round(this.camY * SPRITE_SCALE) / SPRITE_SCALE));
+    return { camX: snapCamX, camY: snapCamY, isMegaWorld, hasFollowCam: true, spectating, followId: this.lastFollowId };
   }
 
   /**
@@ -5220,9 +5301,9 @@ export class BoomRenderer {
     // Never draw ghost nameplates for off-camera wizards!
     if (
       px < this.camX + 4 ||
-      px > this.camX + CANVAS_W - 4 ||
+      px > this.camX + this.viewW - 4 ||
       baseY < this.camY + 6 ||
-      baseY > this.camY + CANVAS_H + 16
+      baseY > this.camY + this.viewH + 16
     ) {
       return;
     }
@@ -5241,9 +5322,9 @@ export class BoomRenderer {
     const pillW = Math.max(24, textW + 8);
     const pillH = 12.5;
     const minX = this.camX + 2;
-    const maxX = this.camX + CANVAS_W - pillW - 2;
+    const maxX = this.camX + this.viewW - pillW - 2;
     const bx = Math.max(minX, Math.min(maxX, px - pillW * 0.5));
-    const by = Math.max(this.camY + 2, Math.min(this.camY + CANVAS_H - pillH - 2, Math.min(this.worldH - pillH - 2, baseY)));
+    const by = Math.max(this.camY + 2, Math.min(this.camY + this.viewH - pillH - 2, Math.min(this.worldH - pillH - 2, baseY)));
 
     roundRectPath(ctx, bx, by, pillW, pillH, 6);
     ctx.fillStyle = isMe
@@ -5361,16 +5442,21 @@ export class BoomRenderer {
     const convFrame = Math.floor(this.clock * 20) & 7; // Silky 20fps 8-frame brass conveyor!
     const flooFrame = Math.floor(this.clock * 8) & 3;
 
-    // Update smooth follow-camera (locked 0,0 on 15x13; silky elastic follow on 31x25!)
+    // Sync dynamic mobile zoom viewport BEFORE computing follow-camera!
+    this.syncRenderViewport(worldW, worldH);
+    const viewW = this.viewW;
+    const viewH = this.viewH;
+
+    // Update smooth follow-camera (locked 0,0 on 15x13 desktop; silky elastic follow on 31x25 & Mobile Zoom!)
     const cam = this.updateCamera(map, snap, myId, dt, gridW, gridH, worldW, worldH, isOnline);
-    const { camX, camY, isMegaWorld, spectating, followId } = cam;
+    const { camX, camY, isMegaWorld, hasFollowCam, spectating, followId } = cam;
     const showNameplates = isMegaWorld || (snap.players && snap.players.length > 4);
 
     // Strict Viewport Culling bounds (tile indices + 2-tile overhang margin!)
     const minTx = Math.max(0, Math.floor(camX / TILE_PX) - 2);
-    const maxTx = Math.min(gridW - 1, Math.ceil((camX + CANVAS_W) / TILE_PX) + 2);
+    const maxTx = Math.min(gridW - 1, Math.ceil((camX + viewW) / TILE_PX) + 2);
     const minTy = Math.max(0, Math.floor((camY - TOP_PAD) / TILE_PX) - 2);
-    const maxTy = Math.min(gridH - 1, Math.ceil((camY + CANVAS_H - TOP_PAD) / TILE_PX) + 2);
+    const maxTy = Math.min(gridH - 1, Math.ceil((camY + viewH - TOP_PAD) / TILE_PX) + 2);
 
     // Tick chain-explosion micro-shake decay & animation reflex / wall FX timers
     if (this.chainExplodeTimer > 0) {
@@ -5427,34 +5513,38 @@ export class BoomRenderer {
     }
 
     ctx.save();
-    ctx.setTransform(SPRITE_SCALE, 0, 0, SPRITE_SCALE, 0, 0);
+    ctx.setTransform(this.renderScaleX, 0, 0, this.renderScaleY, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
     ctx.fillStyle = map.palette.bg;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillRect(0, 0, viewW, viewH);
 
     // World camera sub-stack (so screen-space overlays like 'vivid' vignette stay locked to viewport!)
     ctx.save();
     ctx.translate(sx, sy);
 
-    // 1. Pre-baked Floor Cache slice (exact 600x544 on 15x13; camera viewport slice on 31x25!)
+    // 1. Pre-baked Floor Cache slice (exact 600x544 on desktop 15x13; safe clamped camera slice on 31x25 & Mobile Zoom!)
     const floorCanvas = this.getFloorCanvas(map, gridW, gridH);
-    if (isMegaWorld) {
+    if (hasFollowCam) {
+      const srcX = Math.max(0, Math.min(floorCanvas.width - 1, camX * SPRITE_SCALE));
+      const srcY = Math.max(0, Math.min(floorCanvas.height - 1, camY * SPRITE_SCALE));
+      const srcW = Math.max(1, Math.min(floorCanvas.width - srcX, viewW * SPRITE_SCALE));
+      const srcH = Math.max(1, Math.min(floorCanvas.height - srcY, viewH * SPRITE_SCALE));
       ctx.drawImage(
         floorCanvas,
-        camX * SPRITE_SCALE,
-        camY * SPRITE_SCALE,
-        CANVAS_W * SPRITE_SCALE,
-        CANVAS_H * SPRITE_SCALE,
+        srcX,
+        srcY,
+        srcW,
+        srcH,
         0,
         0,
-        CANVAS_W,
-        CANVAS_H
+        srcW / SPRITE_SCALE,
+        srcH / SPRITE_SCALE
       );
       ctx.translate(-camX, -camY);
     } else {
-      ctx.drawImage(floorCanvas, 0, 0, CANVAS_W, CANVAS_H);
+      ctx.drawImage(floorCanvas, 0, 0, viewW, viewH);
     }
 
     // 2. Floor Gimmicks (Brass Conveyors, Slippery Crystal Ice Floor, Floo Portals, Soft Cast Shadows — Viewport Culled!)
@@ -7491,16 +7581,23 @@ export class BoomRenderer {
       ctx.restore();
     }
 
-    // End world-camera transform so screen-space overlays lock cleanly to viewport (0..600, 0..544)
+    // End world-camera transform so screen-space overlays lock cleanly to viewport (0..viewW, 0..viewH)
     ctx.restore();
 
     // 11. Optional 'vivid' Warm Sunlight Vignette Overlay (toggle with KeyP)
     if (this.mode === 'vivid') {
-      const vig = ctx.createRadialGradient(CANVAS_W * 0.5, CANVAS_H * 0.5, ARENA_H * 0.38, CANVAS_W * 0.5, CANVAS_H * 0.5, CANVAS_W * 0.68);
+      const vig = ctx.createRadialGradient(
+        viewW * 0.5,
+        viewH * 0.5,
+        Math.min(viewW, viewH) * 0.36,
+        viewW * 0.5,
+        viewH * 0.5,
+        Math.max(viewW, viewH) * 0.68
+      );
       vig.addColorStop(0, 'rgba(255, 251, 235, 0)');
       vig.addColorStop(1, 'rgba(12, 74, 110, 0.22)');
       ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, viewW, viewH);
     }
 
     ctx.restore();
@@ -7548,7 +7645,7 @@ export class BoomRenderer {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = lw;
 
-    if (rawY < 2.5 && feetY !== null) {
+    if (rawY < this.camY + 2.5 && feetY !== null) {
       // Near top arena edge (y=0) with no headroom above hair/hat: NEVER clamp down onto forehead!
       // Instead draw a crisp ground halo + compact upward pointer cleanly beneath the wizard's feet.
       const ringY = feetY + 0.5;
@@ -7570,7 +7667,7 @@ export class BoomRenderer {
       ctx.fill();
       ctx.stroke();
     } else {
-      const arrowY = Math.max(2.5, rawY);
+      const arrowY = Math.max(this.camY + 2.5, rawY);
       ctx.beginPath();
       ctx.moveTo(px, arrowY + tipH - 2);
       ctx.lineTo(px - halfW, arrowY - 2);
@@ -7820,8 +7917,8 @@ export class BoomRenderer {
     // 7. Crisp White Camera Viewport Frame!
     const camTileX = Math.max(0, Math.min(gridW, this.camX / TILE_PX));
     const camTileY = Math.max(0, Math.min(gridH, Math.max(0, this.camY - TOP_PAD) / TILE_PX));
-    const camTileW = Math.min(gridW - camTileX, CANVAS_W / TILE_PX);
-    const camTileH = Math.min(gridH - camTileY, (CANVAS_H - Math.max(0, TOP_PAD - this.camY)) / TILE_PX);
+    const camTileW = Math.min(gridW - camTileX, (this.viewW || CANVAS_W) / TILE_PX);
+    const camTileH = Math.min(gridH - camTileY, ((this.viewH || CANVAS_H) - Math.max(0, TOP_PAD - this.camY)) / TILE_PX);
     const vx = ox + camTileX * cell;
     const vy = oy + camTileY * cell;
     const vw = camTileW * cell;

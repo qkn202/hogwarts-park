@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./style.css?v=16.0" />
+  <link rel="stylesheet" href="./style.css?v=16.1" />
 </head>
 <body>
   <div id="app">
@@ -293,6 +293,7 @@
           <span id="mini-stats" class="mini-stats" title="Bóng · Độ dài tia · Tốc chạy">💧1 🔥2 ⚡5</span>
         </div>
         <div class="topbar-group">
+          <button id="mini-zoom-toggle" type="button" class="g-chip zoom-chip active" hidden aria-pressed="true" title="Phóng to màn hình / Xem toàn bản đồ" aria-label="Chuyển đổi phóng to màn hình">🔍 Phóng</button>
           <button id="mini-spectate" type="button" class="g-chip gold-chip" hidden title="Đổi góc camera theo dõi [V]">👁 [V]</button>
           <button id="mini-use-ult" type="button" class="g-chip ult-chip" disabled title="Tuyệt Chiêu [R]">⚡ [R]</button>
           <button id="mini-use-remote" type="button" class="g-chip remote-chip" hidden disabled title="Kích nổ Bom Điều Khiển [X]">[X]</button>
@@ -324,8 +325,8 @@
           </div>
 
           <!-- Mobile Pro Floating Virtual Joystick + Action Controls -->
-          <div class="touch-controls">
-            <div id="touch-joystick" class="touch-joystick" role="application" aria-label="Cần điều khiển cảm ứng">
+          <div class="touch-controls" role="group" aria-label="Điều khiển cảm ứng trên điện thoại">
+            <div id="touch-joystick" class="touch-joystick" role="application" aria-label="Cần điều khiển di chuyển">
               <div class="joy-base">
                 <span class="joy-arrow up" aria-hidden="true">▲</span>
                 <span class="joy-arrow down" aria-hidden="true">▼</span>
@@ -336,14 +337,21 @@
             </div>
             <div class="t-actions">
               <div class="t-actions-top">
-                <button id="touch-remote-btn" type="button" class="t-btn remote" data-touch="remote" hidden title="Kích nổ bom điều khiển [X]">NỔ [X]</button>
-                <button id="touch-throw-btn" type="button" class="t-btn throw" data-touch="throwBomb" hidden title="Ném bóng qua tường [F]">NÉM [F]</button>
-                <button type="button" class="t-btn pink" data-touch="needle">KIM</button>
-                <button type="button" class="t-btn purple" data-touch="dart">TIÊU</button>
+                <button id="touch-remote-btn" type="button" class="t-btn remote" data-touch="remote" hidden aria-label="Kích nổ bom điều khiển" title="Kích nổ bom điều khiển [X]">💥 NỔ</button>
+                <button id="touch-throw-btn" type="button" class="t-btn throw" data-touch="throwBomb" hidden aria-label="Ném bóng qua tường" title="Ném bóng qua tường [F]">🥊 NÉM</button>
+                <button id="touch-needle-btn" type="button" class="t-btn pink" data-touch="needle" aria-label="Kim chích thoát bóng" title="Kim chích thoát bóng [E]">📌 KIM</button>
+                <button id="touch-dart-btn" type="button" class="t-btn purple" data-touch="dart" aria-label="Phi tiêu phép thuật" title="Phi tiêu phép thuật [Q]">🎯 TIÊU</button>
               </div>
               <div class="t-actions-main">
-                <button id="touch-ult-btn" type="button" class="t-btn ult" data-touch="ultimate">CHIÊU [R]</button>
-                <button id="touch-bomb-btn" type="button" class="t-btn boom" data-touch="bomb">BÓNG</button>
+                <button id="touch-ult-btn" type="button" class="t-btn ult" data-touch="ultimate" aria-label="Kích hoạt tuyệt chiêu">
+                  <span id="touch-ult-icon" class="t-ult-icon" aria-hidden="true">⚡</span>
+                  <span id="touch-ult-label" class="t-ult-label">CHIÊU</span>
+                </button>
+                <button id="touch-bomb-btn" type="button" class="t-btn boom" data-touch="bomb" aria-label="Đặt bom bóng nước">
+                  <span id="touch-bomb-count" class="t-bomb-count" aria-hidden="true">1/1</span>
+                  <span class="t-bomb-icon" aria-hidden="true">💣</span>
+                  <span id="touch-bomb-label" class="t-bomb-label">ĐẶT BOM</span>
+                </button>
               </div>
             </div>
           </div>
@@ -542,6 +550,6 @@
     </section>
   </div>
 
-  <script type="module" src="./src/main.js?v=16.0"></script>
+  <script type="module" src="./src/main.js?v=16.1"></script>
 </body>
 </html>

@@ -3,10 +3,10 @@ import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID } from '../shared/catalog.
 import { MAPS } from '../shared/maps.mjs?v=15.1';
 import * as Engine from '../shared/boom-engine.mjs?v=15.1';
 import * as BoomSprites from './boom-sprites.js?v=15.1';
-import { BoomRenderer } from './boom-renderer.js?v=15.1';
-import { BoomAudio } from './audio.js?v=15.1';
+import { BoomRenderer } from './boom-renderer.js?v=16.1';
+import { BoomAudio } from './audio.js?v=16.1';
 import { BoomNetClient } from './net.js?v=15.1';
-import { BoomHUD } from './hud.js?v=16.0';
+import { BoomHUD } from './hud.js?v=16.1';
 import { ADVENTURE_TOTAL_STAGES } from '../shared/adventure-data.mjs?v=15.1';
 import {
   loadAdventureProgress,
@@ -63,7 +63,10 @@ const state = {
   fpsFrames: 0,
   fpsTimer: 0,
   rematchPending: false,
+  mobileZoomMode: 'zoom',
+  isMobileLayout: false,
   pendingTrigger: {
+    bombUntil: 0,
     needleUntil: 0,
     dartUntil: 0,
     ultimateUntil: 0,
@@ -100,6 +103,12 @@ function clearAllInputs() {
   touch.ultimate = false;
   touch.remote = false;
   touch.throwBomb = false;
+  state.pendingTrigger.bombUntil = 0;
+  state.pendingTrigger.needleUntil = 0;
+  state.pendingTrigger.dartUntil = 0;
+  state.pendingTrigger.ultimateUntil = 0;
+  state.pendingTrigger.remoteUntil = 0;
+  state.pendingTrigger.throwUntil = 0;
   resetJoystickVisual?.();
 }
 
@@ -121,7 +130,7 @@ function buildInput(now = performance.now()) {
     down: keys.has('ArrowDown') || keys.has('KeyS') || touch.down,
     left: keys.has('ArrowLeft') || keys.has('KeyA') || touch.left,
     right: keys.has('ArrowRight') || keys.has('KeyD') || touch.right,
-    bomb: keys.has('Space') || keys.has('KeyJ') || touch.bomb,
+    bomb: keys.has('Space') || keys.has('KeyJ') || touch.bomb || now < state.pendingTrigger.bombUntil,
     needle: keys.has('KeyE') || keys.has('Digit1') || touch.needle || now < state.pendingTrigger.needleUntil,
     dart: keys.has('KeyQ') || keys.has('Digit2') || touch.dart || now < state.pendingTrigger.dartUntil,
     ultimate: keys.has('KeyR') || touch.ultimate || now < state.pendingTrigger.ultimateUntil,
@@ -553,6 +562,14 @@ const hud = new BoomHUD(renderer.atlas, {
   },
   onEmote: (emoteId) => triggerLocalOrOnlineEmote(emoteId),
   onCycleSpectate: () => cycleSpectateTarget(),
+  onToggleMobileZoom: () => {
+    state.mobileZoomMode = state.mobileZoomMode === 'zoom' ? 'fit' : 'zoom';
+    syncMobileViewport();
+    hud.showBanner(
+      state.mobileZoomMode === 'zoom' ? '🔍 ĐÃ PHÓNG TO MÀN HÌNH!' : '🗺️ XEM TOÀN BẢN ĐỒ',
+      1.15
+    );
+  },
   onRematch: async () => {
     audio.unlock();
     if (state.isOnline) {
@@ -838,22 +855,94 @@ window.addEventListener('blur', () => clearAllInputs());
 })();
 
 // Mobile Touch Action Pads (Bomb, Ultimate [R], Remote [X], Throw [F], Needle [E], Dart [Q])
+// Uses pointer capture + per-pointer tracking + short trigger latch so ultra-fast phone taps NEVER drop!
 document.querySelectorAll('[data-touch]').forEach((btn) => {
   const act = btn.dataset.touch;
   if (!Object.hasOwn(touch, act)) return;
-  const set = (v) => { touch[act] = v; btn.classList.toggle('pressed', v); };
+  const activePointers = new Set();
+  const latchKey = {
+    bomb: 'bombUntil',
+    needle: 'needleUntil',
+    dart: 'dartUntil',
+    ultimate: 'ultimateUntil',
+    remote: 'remoteUntil',
+    throwBomb: 'throwUntil'
+  }[act];
+
+  const syncPressed = () => {
+    const down = activePointers.size > 0;
+    touch[act] = down;
+    btn.classList.toggle('pressed', down);
+  };
+
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     audio.unlock();
-    set(true);
-    if (act === 'bomb' || act === 'ultimate' || act === 'remote') {
-      audio.vibrate(10);
+    activePointers.add(e.pointerId);
+    try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+    syncPressed();
+    if (latchKey) {
+      state.pendingTrigger[latchKey] = Math.max(state.pendingTrigger[latchKey], performance.now() + 115);
     }
+    if (act === 'bomb') audio.vibrate(12);
+    else if (act === 'ultimate' || act === 'remote' || act === 'throwBomb') audio.vibrate(16);
+    else if (act === 'needle' || act === 'dart') audio.vibrate(10);
   });
-  btn.addEventListener('pointerup', () => set(false));
-  btn.addEventListener('pointercancel', () => set(false));
-  btn.addEventListener('pointerleave', () => set(false));
+
+  const releasePointer = (e) => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.delete(e.pointerId);
+    syncPressed();
+  };
+
+  btn.addEventListener('pointerup', releasePointer);
+  btn.addEventListener('pointercancel', releasePointer);
+  btn.addEventListener('lostpointercapture', releasePointer);
 });
+
+// Synchronize Mobile Fullscreen Arena Layout + Dynamic Renderer Zoom across Portrait, Landscape & Resize!
+function detectMobileViewport() {
+  const vw = window.innerWidth || 0;
+  const vh = window.innerHeight || 0;
+  const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const anyCoarse = Boolean(window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches);
+  const hoverNone = Boolean(window.matchMedia && window.matchMedia('(hover: none)').matches);
+  const isPhonePortrait = vw <= 820 && vh >= vw;
+  const isPhoneLandscape = vh <= 540 && vw <= 1180 && vw > vh;
+  const isTouchCompact = (coarse || anyCoarse || hoverNone) && vw <= 1080;
+  const isMobile = isPhonePortrait || isPhoneLandscape || isTouchCompact;
+  const isLandscape = vw > vh;
+  return { isMobile, isLandscape, vw, vh };
+}
+
+function syncMobileViewport() {
+  const { isMobile, isLandscape } = detectMobileViewport();
+  state.isMobileLayout = isMobile;
+  const gameEl = hud.el.gameView;
+  if (gameEl) {
+    gameEl.classList.toggle('is-mobile-arena', isMobile);
+    gameEl.classList.toggle('is-mobile-portrait', isMobile && !isLandscape);
+    gameEl.classList.toggle('is-mobile-landscape', isMobile && isLandscape);
+    gameEl.classList.toggle('is-mobile-zoom', isMobile && state.mobileZoomMode === 'zoom');
+    gameEl.classList.toggle('is-mobile-fit', isMobile && state.mobileZoomMode === 'fit');
+  }
+  hud.updateMobileZoomButton(state.mobileZoomMode, isMobile);
+  renderer.setViewportProfile({
+    isMobile,
+    zoomMode: state.mobileZoomMode,
+    cssW: canvas?.clientWidth || 0,
+    cssH: canvas?.clientHeight || 0
+  });
+}
+
+window.addEventListener('resize', syncMobileViewport, { passive: true });
+window.addEventListener('orientationchange', () => {
+  syncMobileViewport();
+  setTimeout(syncMobileViewport, 120);
+}, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncMobileViewport, { passive: true });
+}
 
 // Safe PWA Service Worker Registration (zero console errors if unsupported)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
@@ -867,6 +956,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 hud.setScreen('menu');
 hud.updateCrtLabel('glossy');
 hud.updateMuteLabel(false);
+syncMobileViewport();
 loadOption5AAssets();
 
 let lastTime = performance.now();
@@ -936,6 +1026,14 @@ function loop(now) {
   }
 
   if (snap && snap.status !== 'lobby') {
+    if (state.isMobileLayout && canvas) {
+      renderer.setViewportProfile({
+        isMobile: true,
+        zoomMode: state.mobileZoomMode,
+        cssW: canvas.clientWidth,
+        cssH: canvas.clientHeight
+      });
+    }
     syncSuddenDeathAudio(snap);
     syncSpectateTarget(snap);
     renderer.render(map, snap, state.myId, dt, { isOnline: state.isOnline });

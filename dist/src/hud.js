@@ -347,6 +347,7 @@ export class BoomHUD {
       miniPing: document.getElementById('mini-ping'),
       miniMap: document.getElementById('mini-map'),
       miniStats: document.getElementById('mini-stats'),
+      miniZoomToggle: document.getElementById('mini-zoom-toggle'),
       miniSpectate: document.getElementById('mini-spectate'),
       miniUseUlt: document.getElementById('mini-use-ult'),
       miniUseRemote: document.getElementById('mini-use-remote'),
@@ -429,9 +430,15 @@ export class BoomHUD {
       btnBackMenu: document.getElementById('btn-back-menu'),
       // Mobile Touch Dynamic Action Buttons
       touchUltBtn: document.getElementById('touch-ult-btn'),
+      touchUltIcon: document.getElementById('touch-ult-icon'),
+      touchUltLabel: document.getElementById('touch-ult-label'),
       touchRemoteBtn: document.getElementById('touch-remote-btn'),
       touchThrowBtn: document.getElementById('touch-throw-btn'),
+      touchNeedleBtn: document.getElementById('touch-needle-btn'),
+      touchDartBtn: document.getElementById('touch-dart-btn'),
       touchBombBtn: document.getElementById('touch-bomb-btn'),
+      touchBombLabel: document.getElementById('touch-bomb-label'),
+      touchBombCount: document.getElementById('touch-bomb-count'),
       // End Modal
       endWinnerShowcase: document.getElementById('end-winner-showcase'),
       endTitle: document.getElementById('end-title'),
@@ -1313,6 +1320,7 @@ export class BoomHUD {
     if (this.el.miniUseRemote) this.el.miniUseRemote.addEventListener('click', () => this.cb.onTriggerItem('remote'));
     if (this.el.miniUseNeedle) this.el.miniUseNeedle.addEventListener('click', () => this.cb.onTriggerItem('needle'));
     if (this.el.miniUseDart) this.el.miniUseDart.addEventListener('click', () => this.cb.onTriggerItem('dart'));
+    if (this.el.miniZoomToggle) this.el.miniZoomToggle.addEventListener('click', () => this.cb.onToggleMobileZoom?.());
     if (this.el.miniSpectate) this.el.miniSpectate.addEventListener('click', () => this.cb.onCycleSpectate?.());
     if (this.el.miniRematch) this.el.miniRematch.addEventListener('click', () => this.cb.onRematch());
     if (this.el.miniBackMenu) this.el.miniBackMenu.addEventListener('click', () => this.cb.onReturnMenu());
@@ -1844,7 +1852,24 @@ export class BoomHUD {
   }
 
   isNarrowViewport() {
-    return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 959px)').matches;
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return (
+      window.matchMedia('(max-width: 959px)').matches ||
+      window.matchMedia('(max-height: 540px) and (max-width: 1180px)').matches
+    );
+  }
+
+  updateMobileZoomButton(mode, visible) {
+    const btn = this.el.miniZoomToggle;
+    if (!btn) return;
+    btn.hidden = !visible;
+    const isZoom = mode !== 'fit';
+    btn.classList.toggle('active', isZoom);
+    btn.setAttribute('aria-pressed', String(isZoom));
+    btn.textContent = isZoom ? '🔍 Phóng' : '🗺️ Toàn';
+    btn.title = isZoom
+      ? 'Đang phóng to màn hình ingame — bấm để xem toàn bản đồ'
+      : 'Đang xem toàn bản đồ — bấm để phóng to màn hình ingame';
   }
 
   setSideHudOpen(open) {
@@ -2478,6 +2503,11 @@ export class BoomHUD {
         this.el.miniUseNeedle.disabled = needleDisabled;
         this.el.miniUseNeedle.classList.toggle('urgent', needleUrgent);
       }
+      if (this.el.touchNeedleBtn) {
+        this.el.touchNeedleBtn.textContent = `📌 ×${needleQty}`;
+        this.el.touchNeedleBtn.disabled = needleDisabled;
+        this.el.touchNeedleBtn.classList.toggle('urgent', needleUrgent);
+      }
 
       // [Q] Phi Tiêu
       const dartQty = me.darts || 0;
@@ -2498,6 +2528,10 @@ export class BoomHUD {
       if (this.el.miniUseDart) {
         this.el.miniUseDart.textContent = `[Q] ×${dartQty}`;
         this.el.miniUseDart.disabled = dartDisabled;
+      }
+      if (this.el.touchDartBtn) {
+        this.el.touchDartBtn.textContent = `🎯 ×${dartQty}`;
+        this.el.touchDartBtn.disabled = dartDisabled;
       }
 
       // [R] Tuyệt Chiêu (Ultimate)
@@ -2541,7 +2575,12 @@ export class BoomHUD {
         this.el.touchUltBtn.style.setProperty('--ult-color', ultColor);
         this.el.touchUltBtn.classList.toggle('ready', ultReady);
         this.el.touchUltBtn.classList.toggle('cooling', ultCd > 0);
-        this.el.touchUltBtn.textContent = ultCd <= 0 ? `CHIÊU [R]` : `⚡ ${cdText}`;
+        if (this.el.touchUltIcon && this.el.touchUltLabel) {
+          this.el.touchUltIcon.textContent = ULT_ICONS[me.ultId || ultDef?.id] || '⚡';
+          this.el.touchUltLabel.textContent = ultCd <= 0 ? 'CHIÊU' : cdText;
+        } else {
+          this.el.touchUltBtn.textContent = ultCd <= 0 ? `CHIÊU [R]` : `⚡ ${cdText}`;
+        }
       }
 
       // [X] Bom Điều Khiển (Remote Detonate)
@@ -2567,13 +2606,27 @@ export class BoomHUD {
       if (this.el.touchRemoteBtn) {
         this.el.touchRemoteBtn.hidden = !hasAnyRemote;
         this.el.touchRemoteBtn.classList.toggle('armed', remoteArmed);
-        this.el.touchRemoteBtn.textContent = placedRemote > 0 ? `NỔ [X] (${placedRemote})` : `📡 ×${remoteCharges}`;
+        this.el.touchRemoteBtn.textContent = placedRemote > 0 ? `💥 NỔ (${placedRemote})` : `📡 ×${remoteCharges}`;
       }
       if (this.el.touchThrowBtn) {
         this.el.touchThrowBtn.hidden = !hasGlove;
       }
       if (this.el.touchBombBtn) {
-        this.el.touchBombBtn.textContent = hasGlove ? 'BÓNG / NÉM' : 'BÓNG';
+        const placedMine = (snap.bombs || []).filter(
+          (b) => !b.isBossBomb && b.ownerCharId === me.charId
+        ).length;
+        const maxBombs = Math.max(1, me.maxBombs || 1);
+        const availBombs = Math.max(0, maxBombs - placedMine);
+        this.el.touchBombBtn.classList.toggle('has-glove', hasGlove);
+        this.el.touchBombBtn.classList.toggle('empty-ammo', availBombs === 0 && !hasGlove);
+        if (this.el.touchBombLabel) {
+          this.el.touchBombLabel.textContent = hasGlove ? 'ĐẶT / NÉM' : 'ĐẶT BOM';
+        } else {
+          this.el.touchBombBtn.textContent = hasGlove ? 'ĐẶT / NÉM' : 'ĐẶT BOM';
+        }
+        if (this.el.touchBombCount) {
+          this.el.touchBombCount.textContent = `${availBombs}/${maxBombs}`;
+        }
       }
 
       // Quick Emote cooldown cue

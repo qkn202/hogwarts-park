@@ -227,9 +227,9 @@ export class BoomAudio {
 
   vibrate(pattern) {
     try {
-      if (!this.muted && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(pattern);
-      }
+      if (this.muted || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+      navigator.vibrate(pattern);
     } catch (_) {}
   }
 
