@@ -1,0 +1,127 @@
+// HOGWARTS BOOM ONLINE v16.0 — Subpath-Safe PWA Service Worker
+// Never intercepts /api/* (REST, SSE, WebSocket) or sw.js.
+// Network-first for HTML/CSS/JS/shared; Stale-While-Revalidate for assets/*.png|webp & favicon.svg.
+
+const CACHE_NAME = 'hogwarts-boom-v16.0';
+const SHELL_PRECACHE = [
+  './',
+  './index.html',
+  './style.css',
+  './manifest.webmanifest',
+  './favicon.svg'
+];
+
+function relPathname(pathname) {
+  const scopePath = new URL(self.registration.scope).pathname.replace(/\/+$/, '');
+  if (scopePath && pathname.startsWith(scopePath)) {
+    return pathname.slice(scopePath.length) || '/';
+  }
+  return pathname;
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(SHELL_PRECACHE.map((url) => cache.add(url).catch(() => {})))
+      )
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+function isStaticAsset(rel) {
+  if (rel === '/favicon.svg') return true;
+  if (rel.startsWith('/assets/') && (rel.endsWith('.png') || rel.endsWith('.webp'))) return true;
+  return false;
+}
+
+function isAppShellOrCode(rel, request) {
+  if (request.mode === 'navigate') return true;
+  if (rel === '/' || rel === '/index.html' || rel === '/style.css' || rel === '/manifest.webmanifest') {
+    return true;
+  }
+  if (rel.startsWith('/src/') || rel.startsWith('/shared/')) return true;
+  if (rel.startsWith('/assets/') && rel.endsWith('.json')) return true;
+  return false;
+}
+
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok && response.type === 'basic') {
+      cache.put(request, response.clone()).catch(() => {});
+    }
+    return response;
+  } catch (_) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    if (request.mode === 'navigate') {
+      const fallback = (await cache.match('./index.html')) || (await cache.match('./'));
+      if (fallback) return fallback;
+    }
+    return new Response('Offline — không thể tải tài nguyên.', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+    });
+  }
+}
+
+async function staleWhileRevalidate(request, event) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  const fetchPromise = fetch(request)
+    .then((response) => {
+      if (response && response.ok && response.type === 'basic') {
+        cache.put(request, response.clone()).catch(() => {});
+      }
+      return response;
+    })
+    .catch(() => null);
+
+  if (cached) {
+    event.waitUntil(fetchPromise);
+    return cached;
+  }
+  const networkResponse = await fetchPromise;
+  if (networkResponse) return networkResponse;
+  return new Response('', { status: 504, statusText: 'Offline' });
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch (_) {
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  const rel = relPathname(url.pathname);
+  if (rel.startsWith('/api/') || rel === '/sw.js') return;
+  const accept = request.headers.get('accept') || '';
+  if (accept.includes('text/event-stream')) return;
+
+  if (isStaticAsset(rel)) {
+    event.respondWith(staleWhileRevalidate(request, event));
+    return;
+  }
+  if (isAppShellOrCode(rel, request)) {
+    event.respondWith(networkFirst(request));
+  }
+});

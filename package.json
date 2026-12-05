@@ -1,15 +1,13 @@
 {
   "name": "hogwarts-park",
-  "version": "4.0.0",
+  "version": "16.0.0",
   "private": true,
-  "description": "Hogwarts: Kẻ Phản Bội Áo Chùng — 3D Social Deduction (Three.js r187, 3 Factions, 8 Roles, Shared Tasks & Raycast Fog-of-War)",
+  "description": "HOGWARTS BOOM ONLINE v16.0 — AAA Lobby · 20 Phù Thủy Tuyệt Chiêu [R] · 8 Đấu Trường · 4 Đại Trùm · Phiêu Lưu 777 Tầng · Đại Chiến 20P WebSocket (0 Dependencies)",
   "scripts": {
     "start": "node server.cjs",
-    "build": "node -e \"const fs=require('fs');fs.copyFileSync('hogwarts-engine.cjs','dist/hogwarts-engine.js');\"",
-    "test": "node --test tests/hogwarts-among-us.test.cjs tests/spectate.test.cjs",
-    "check": "node --check server.cjs && node --check hogwarts-engine.cjs && node --check dist/hogwarts-audio.js && node --check dist/hogwarts-renderer-3d.js && node --check dist/game.js"
+    "build": "node boom/tools/build-dist.cjs",
+    "test": "node --test tests/hogwarts-boom.test.cjs tests/adventure.test.cjs",
+    "check": "node --check server.cjs && node --check boom/tools/build-dist.cjs && node --check boom/shared/catalog.mjs && node --check boom/shared/maps.mjs && node --check boom/shared/adventure-data.mjs && node --check boom/shared/adventure-stages.mjs && node --check boom/shared/boom-engine.mjs && node --check boom/src/pixel-lib.js && node --check boom/src/asset-loader.js && node --check boom/src/adventure-store.js && node --check boom/src/boom-sprites.js && node --check boom/src/boom-renderer.js && node --check boom/src/audio.js && node --check boom/src/net.js && node --check boom/src/hud.js && node --check boom/src/main.js"
   },
-  "dependencies": {
-    "three": "^0.187.0"
-  }
+  "dependencies": {}
 }

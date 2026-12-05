@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1730" />
+  <title>HOGWARTS BOOM ONLINE — Đặt Bóng Nước Phép Thuật</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./style.css?v=16.0" />
+</head>
+<body>
+  <div id="app">
+    <!-- ===================== SCREEN 1: AAA HOGWARTS GRAND HALL COMMAND LOBBY ===================== -->
+    <section id="screen-menu" class="menu-screen aaa-lobby">
+      <div class="aaa-ambient-layer" aria-hidden="true">
+        <span class="aaa-ember e1"></span>
+        <span class="aaa-ember e2"></span>
+        <span class="aaa-ember e3"></span>
+        <span class="aaa-ember e4"></span>
+        <span class="aaa-ember e5"></span>
+        <span class="aaa-ember e6"></span>
+      </div>
+
+      <div class="menu-shell aaa-shell">
+        <!-- TOP COMMAND BAR -->
+        <header class="menu-header aaa-topbar">
+          <div class="aaa-brand">
+            <img src="./assets/icon-192.png" alt="" class="brand-crest" width="40" height="40" decoding="async" />
+            <div class="brand-copy">
+              <div class="brand-title-row">
+                <h1>HOGWARTS BOOM</h1>
+                <span class="eyebrow aaa-season-tag">ONLINE</span>
+              </div>
+              <p class="subtitle">20 Phù Thủy Tuyệt Chiêu [R] · 4 Đại Trùm · 777 Tầng Phiêu Lưu</p>
+            </div>
+          </div>
+
+          <nav class="mode-tabs aaa-nav-tabs" aria-label="Chế độ chơi">
+            <button type="button" class="mode-tab active" data-mode="ffa">Đấu Tự Do</button>
+            <button type="button" class="mode-tab mode-tab-adventure" data-mode="adventure">🗺️ Phiêu Lưu 777</button>
+            <button type="button" class="mode-tab mode-tab-royale" data-mode="royale">⚔️ Đại Chiến 20P</button>
+            <button type="button" class="mode-tab" data-mode="team">Chia Đội 2v2</button>
+            <button type="button" class="mode-tab mode-tab-boss" data-mode="boss">Săn Trùm</button>
+            <button type="button" class="mode-tab mode-tab-online" data-mode="online">Phòng Online</button>
+          </nav>
+
+          <div class="header-right aaa-profile-group">
+            <div class="name-box aaa-nameplate">
+              <label for="player-name" class="nameplate-ico" title="Tên phù thủy của bạn">🧙<span class="visually-hidden">Tên phù thủy</span></label>
+              <input id="player-name" type="text" maxlength="18" value="Phù Thủy" placeholder="Nhập tên..." autocomplete="nickname" />
+            </div>
+            <button id="btn-controls-open" type="button" class="aaa-icon-btn" title="Bảng phím điều khiển" aria-label="Mở bảng phím điều khiển">⌨️</button>
+            <button id="btn-quick-play" type="button" class="g-btn emerald sm quick-play-btn visually-hidden" tabindex="-1" aria-hidden="true">▶ CHƠI NGAY!</button>
+          </div>
+        </header>
+
+        <!-- MAIN 2-COLUMN AAA COMMAND STAGE -->
+        <main class="lobby-stage-grid">
+          <!-- LEFT COLUMN: LIVING HERO PEDESTAL + 20-WIZARD DOCK + LOADOUT -->
+          <section id="char-roster-section" class="char-roster-section aaa-hero-vault" aria-roledescription="carousel" aria-label="Chọn 20 phù thủy Hogwarts">
+            <div id="char-avatar-half" class="char-avatar-half aaa-hero-pedestal">
+              <div class="hero-stage-top">
+                <span id="hero-house-badge" class="hero-house-badge">GRYFFINDOR</span>
+                <span id="hero-index-badge" class="hero-index-badge">1 / 20</span>
+              </div>
+
+              <div class="hero-pedestal-stage">
+                <button id="btn-char-prev" type="button" class="char-nav-btn prev aaa-stage-arrow" aria-label="Chọn nhân vật trước" title="Nhân vật trước (←)">
+                  <span aria-hidden="true">‹</span>
+                </button>
+
+                <div class="hero-figure-wrap">
+                  <div class="hero-rune-ring" aria-hidden="true"></div>
+                  <div class="hero-pedestal-glow" aria-hidden="true"></div>
+                  <canvas id="char-avatar-canvas" class="char-avatar-canvas" width="240" height="240" aria-hidden="true"></canvas>
+                </div>
+
+                <button id="btn-char-next" type="button" class="char-nav-btn next aaa-stage-arrow" aria-label="Chọn nhân vật tiếp theo" title="Nhân vật tiếp theo (→)">
+                  <span aria-hidden="true">›</span>
+                </button>
+              </div>
+
+              <div class="char-name-box aaa-hero-nameplate">
+                <div id="char-grid" class="char-name-track" tabindex="0" role="group" aria-label="Tên nhân vật Hogwarts"></div>
+              </div>
+            </div>
+
+            <div class="char-info-half aaa-hero-details">
+              <div id="char-dock" class="char-dock" role="group" aria-label="Chọn nhanh 20 phù thủy"></div>
+              <div id="char-spotlight" class="char-stats-half aaa-loadout-card"></div>
+            </div>
+            <p id="char-carousel-status" class="visually-hidden" role="status" aria-live="polite"></p>
+          </section>
+
+          <!-- RIGHT COLUMN: CONTEXT-AWARE ARENA / ADVENTURE / ONLINE DECK -->
+          <div class="lobby-command-deck">
+            <section id="map-section" class="map-section aaa-deck-panel" aria-labelledby="map-section-label">
+              <div class="map-header-row">
+                <h2 id="map-section-label" class="section-label aaa-section-heading">ĐẤU TRƯỜNG HOGWARTS (8 BẢN ĐỒ)</h2>
+                <span id="map-mode-pill" class="aaa-mode-pill">15×13 CỔ ĐIỂN &amp; 31×25 MEGA</span>
+              </div>
+
+              <!-- AAA 4-Boss Visual Selector (shown ONLY in Boss Raid mode!) -->
+              <div id="boss-picker-bar" class="boss-picker-bar aaa-boss-grid" hidden role="radiogroup" aria-label="Chọn 4 Trùm Hogwarts">
+                <button type="button" class="boss-chip aaa-boss-card active" data-boss="basilisk" style="--boss-col:#22c55e" title="Tử Xà Basilisk (24 HP) — Phun bóng độc &amp; trườn phá tường, nổi giận dưới 50% HP!">
+                  <img src="./assets/boss/basilisk_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
+                  <span class="boss-card-meta">
+                    <strong class="boss-card-name">Basilisk</strong>
+                    <span class="boss-card-hp">24 HP</span>
+                  </span>
+                </button>
+                <button type="button" class="boss-chip aaa-boss-card" data-boss="dementor" style="--boss-col:#38bdf8" title="Giám Ngục Dementor (26 HP) — Sương băng làm chậm &amp; độn thổ băng giá pha 2!">
+                  <img src="./assets/boss/dementor_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
+                  <span class="boss-card-meta">
+                    <strong class="boss-card-name">Dementor</strong>
+                    <span class="boss-card-hp">26 HP</span>
+                  </span>
+                </button>
+                <button type="button" class="boss-chip aaa-boss-card" data-boss="horntail" style="--boss-col:#f97316" title="Rồng Đuôi Gai Hungary (28 HP) — Khạc tia lửa dọc hàng dài &amp; thả thùng pháo nổ!">
+                  <img src="./assets/boss/horntail_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
+                  <span class="boss-card-meta">
+                    <strong class="boss-card-name">Rồng Đuôi Gai</strong>
+                    <span class="boss-card-hp">28 HP</span>
+                  </span>
+                </button>
+                <button type="button" class="boss-chip aaa-boss-card" data-boss="voldemort" style="--boss-col:#a855f7" title="Chúa Tể Voldemort (32 HP) — Độn thổ Avada Kedavra chữ thập &amp; cầu phép hắc ám pha 2!">
+                  <img src="./assets/boss/voldemort_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
+                  <span class="boss-card-meta">
+                    <strong class="boss-card-name">Voldemort</strong>
+                    <span class="boss-card-hp">32 HP</span>
+                  </span>
+                </button>
+              </div>
+
+              <div id="map-strip" class="map-strip aaa-map-grid"></div>
+
+              <!-- Selected Arena Tactical Briefing Strip (full un-truncated info!) -->
+              <div id="map-briefing-bar" class="aaa-map-briefing" aria-live="polite"></div>
+            </section>
+
+            <section id="adventure-section" class="adventure-section aaa-deck-panel" hidden aria-label="Bản đồ Hành Trình 777 Tầng Hogwarts">
+              <div class="adv-top-bar">
+                <div class="adv-progress-pills">
+                  <span id="adv-total-stars" class="adv-stat-pill gold">⭐ 0 / 2,331</span>
+                  <span id="adv-max-stage" class="adv-stat-pill sky">🏰 Tầng 1 / 777</span>
+                  <span id="adv-run-badge" class="adv-stat-pill emerald" hidden>▶ Chuyến đi: Tầng #1</span>
+                </div>
+                <div class="adv-top-actions">
+                  <button id="btn-adv-resume" type="button" class="g-btn gold sm" hidden>▶ TIẾP TỤC TẦNG #1</button>
+                  <button id="btn-adv-new-run" type="button" class="g-btn sky sm" title="Bắt đầu hành trình mới từ màn đang chọn (vẫn giữ sao &amp; màn đã mở)">↻ CHUYẾN MỚI</button>
+                  <label class="adv-sandbox-toggle" title="Mở khóa tự do toàn bộ 777 tầng để thử nghiệm nhanh mọi màn &amp; Trùm">
+                    <input id="adv-sandbox-check" type="checkbox" />
+                    <span>🔓 Mở 777</span>
+                  </label>
+                </div>
+              </div>
+
+              <div id="adv-act-tabs" class="adv-act-tabs" role="tablist" aria-label="7 Năm Học Hogwarts"></div>
+
+              <div class="adv-filter-row">
+                <div class="adv-filter-chips" role="group" aria-label="Lọc màn chơi">
+                  <button type="button" class="adv-filter-btn active" data-adv-filter="all">Tất cả</button>
+                  <button type="button" class="adv-filter-btn" data-adv-filter="boss">👑 Chỉ Trùm (111)</button>
+                  <button type="button" class="adv-filter-btn" data-adv-filter="incomplete">☆ Chưa 3★</button>
+                </div>
+                <div class="adv-jump-wrap">
+                  <input id="adv-jump-input" type="number" min="1" max="777" placeholder="Tầng 1–777" aria-label="Nhảy tới tầng" />
+                  <button id="btn-adv-jump" type="button" class="g-btn sky sm">TỚI</button>
+                </div>
+              </div>
+
+              <div class="adv-body-grid">
+                <div id="adv-stage-grid" class="adv-stage-grid" aria-label="Danh sách các tầng trong Năm Học"></div>
+                <div id="adv-stage-briefing" class="adv-stage-briefing" aria-live="polite"></div>
+              </div>
+            </section>
+
+            <section id="online-section" class="online-section aaa-deck-panel" hidden aria-label="Phòng chơi trực tuyến">
+              <div id="online-status" class="online-status">
+                <span id="online-status-text">Đang kết nối máy chủ Boom Online...</span>
+                <span id="online-net-badge" class="net-ping-pill" hidden>WS · --ms</span>
+              </div>
+
+              <div id="online-join-box" class="online-join-grid">
+                <div class="online-actions">
+                  <button id="btn-create-room" type="button" class="g-btn gold">＋ TẠO PHÒNG BOOM MỚI</button>
+                  <div class="join-row">
+                    <input id="room-code-input" type="text" maxlength="6" placeholder="MÃ PHÒNG (6 KÝ TỰ)" aria-label="Mã phòng 6 ký tự" />
+                    <button id="btn-join-room" type="button" class="g-btn emerald">VÀO PHÒNG</button>
+                  </div>
+                  <button id="btn-refresh-rooms" type="button" class="g-btn sky sm">↻ LÀM MỚI PHÒNG</button>
+                </div>
+                <div class="open-rooms-wrap">
+                  <div class="section-label">PHÒNG ĐANG MỞ (TỰ LÀM MỚI 5S)</div>
+                  <div id="online-rooms-list" class="open-rooms-list"></div>
+                </div>
+              </div>
+
+              <div id="online-lobby-box" class="online-lobby-box" hidden>
+                <div class="lobby-top">
+                  <div class="lobby-code-wrap">
+                    <span class="lobby-code-label">MÃ PHÒNG:</span>
+                    <strong id="lobby-code-badge" class="code-badge">------</strong>
+                    <select id="lobby-mode-select" class="g-select" aria-label="Chế độ phòng Online">
+                      <option value="ffa">Đấu Tự Do (FFA)</option>
+                      <option value="royale">Đại Chiến 20 Người (31×25)</option>
+                      <option value="team">Chia Đội 2v2 (Cứu Bồ)</option>
+                      <option value="boss">Săn Trùm Hogwarts (Co-op)</option>
+                    </select>
+                    <select id="lobby-boss-select" class="g-select" hidden aria-label="Chọn Trùm Online">
+                      <option value="basilisk">🐍 Tử Xà Basilisk (24 HP)</option>
+                      <option value="dementor">👻 Giám Ngục Dementor (26 HP)</option>
+                      <option value="horntail">🐉 Rồng Đuôi Gai (28 HP)</option>
+                      <option value="voldemort">⚡ Chúa Tể Voldemort (32 HP)</option>
+                    </select>
+                    <div id="lobby-team-pick" class="team-pick" hidden>
+                      <button type="button" class="g-chip red" data-team="0">ĐỘI ĐỎ</button>
+                      <button type="button" class="g-chip blue" data-team="1">ĐỘI XANH</button>
+                    </div>
+                  </div>
+                  <button id="btn-online-leave" type="button" class="g-btn danger sm">RỜI PHÒNG</button>
+                </div>
+                <div id="lobby-roster" class="lobby-roster"></div>
+                <div class="lobby-foot">
+                  <span id="lobby-hint" class="hint">Phòng tự điền AI Bot thông minh cho đủ 4 phù thủy khi bắt đầu.</span>
+                  <button id="btn-online-start" type="button" class="g-btn emerald">BẮT ĐẦU TRẬN ONLINE →</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+
+        <!-- BOTTOM AAA LAUNCH DOCK -->
+        <footer class="menu-footer aaa-launch-dock">
+          <div id="launch-summary" class="aaa-launch-summary" aria-live="polite">
+            <span class="summary-pill mode">ĐẤU TỰ DO (4P)</span>
+            <span class="summary-sep" aria-hidden="true">·</span>
+            <span class="summary-pill arena">1. Làng Xanh Quidditch</span>
+            <span class="summary-sep" aria-hidden="true">·</span>
+            <span class="summary-pill hero">Harry</span>
+          </div>
+
+          <div class="aaa-dock-actions">
+            <button id="btn-controls-footer" type="button" class="aaa-ghost-btn" title="Xem đầy đủ phím điều khiển">⌨️ Phím điều khiển</button>
+            <button id="btn-start-offline" type="button" class="g-btn emerald lg aaa-launch-cta">▶ VÀO TRẬN ĐẤU TỰ DO</button>
+          </div>
+        </footer>
+      </div>
+
+      <!-- Native <dialog> Controls Guide (Modern Web Guidance) -->
+      <dialog id="controls-dialog" class="aaa-controls-dialog" aria-labelledby="controls-dialog-title">
+        <div class="aaa-dialog-head">
+          <h2 id="controls-dialog-title">⌨️ PHÍM ĐIỀU KHIỂN HOGWARTS BOOM</h2>
+          <button id="btn-controls-close" type="button" class="aaa-dialog-close" aria-label="Đóng bảng phím">✕</button>
+        </div>
+        <div class="aaa-controls-grid">
+          <div class="ctrl-group">
+            <h3>DI CHUYỂN &amp; CHIẾN ĐẤU</h3>
+            <ul>
+              <li><span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd></span><strong>Di chuyển 4 hướng</strong></li>
+              <li><span><kbd>SPACE</kbd> / <kbd>J</kbd></span><strong>Đặt Bóng Nước (hoặc ném khi có Găng)</strong></li>
+              <li><span><kbd>R</kbd></span><strong>Kích hoạt Tuyệt Chiêu Phù Thủy</strong></li>
+              <li><span><kbd>F</kbd></span><strong>Ném Bóng qua tường (Găng Ném)</strong></li>
+              <li><span><kbd>X</kbd></span><strong>Kích nổ Bom Điều Khiển Từ Xa</strong></li>
+            </ul>
+          </div>
+          <div class="ctrl-group">
+            <h3>VẬT PHẨM, BIỂU CẢM &amp; HỆ THỐNG</h3>
+            <ul>
+              <li><span><kbd>E</kbd> / <kbd>1</kbd></span><strong>Kim Chích tự cứu thoát bóng</strong></li>
+              <li><span><kbd>Q</kbd> / <kbd>2</kbd></span><strong>Bắn Phi Tiêu xuyên rào pha lê</strong></li>
+              <li><span><kbd>F1</kbd>–<kbd>F4</kbd></span><strong>Biểu cảm nhanh (Cứu · Haha · Chạy · Đỉnh)</strong></li>
+              <li><span><kbd>V</kbd></span><strong>Đổi góc xem trận (20P Royale)</strong></li>
+              <li><span><kbd>P</kbd> · <kbd>M</kbd> · <kbd>TAB</kbd></span><strong>Đổi sắc màu · Nhạc · Ẩn/hiện HUD</strong></li>
+            </ul>
+          </div>
+        </div>
+      </dialog>
+    </section>
+
+    <!-- ===================== SCREEN 2: OPTION 5A BOOM 2007 PC ARENA + CLASSIC RIGHT HUD ===================== -->
+    <section id="screen-game" class="game-layout" hidden>
+      <!-- Narrow Viewport Slim Topbar (shown only on < 960px so arena fills ~92% screen!) -->
+      <header class="game-topbar">
+        <div class="topbar-group">
+          <span id="mini-clock" class="mini-clock">02:30</span>
+          <span id="mini-hearts" class="mini-hearts" hidden title="Tim sinh tồn Adventure">❤️❤️❤️</span>
+          <span id="mini-alive" class="mini-alive" hidden title="Số phù thủy còn sống">👥 20/20</span>
+          <span id="mini-ping" class="net-ping-pill mini-ping" hidden title="Độ trễ mạng Online">WS · --ms</span>
+          <span id="mini-map" class="mini-map">Làng Xanh Quidditch</span>
+          <span id="mini-stats" class="mini-stats" title="Bóng · Độ dài tia · Tốc chạy">💧1 🔥2 ⚡5</span>
+        </div>
+        <div class="topbar-group">
+          <button id="mini-spectate" type="button" class="g-chip gold-chip" hidden title="Đổi góc camera theo dõi [V]">👁 [V]</button>
+          <button id="mini-use-ult" type="button" class="g-chip ult-chip" disabled title="Tuyệt Chiêu [R]">⚡ [R]</button>
+          <button id="mini-use-remote" type="button" class="g-chip remote-chip" hidden disabled title="Kích nổ Bom Điều Khiển [X]">[X]</button>
+          <button id="mini-use-needle" type="button" class="g-chip pink-chip" disabled title="Kim Chích thoát bóng [E]">[E] ×0</button>
+          <button id="mini-use-dart" type="button" class="g-chip purple-chip" disabled title="Phi Tiêu phép thuật [Q]">[Q] ×0</button>
+          <button id="btn-toggle-hud" type="button" class="g-chip" title="Mở bảng thông số [Tab]">☰</button>
+          <button id="mini-rematch" type="button" class="g-chip gold-chip" title="Chơi lại">↻</button>
+          <button id="mini-back-menu" type="button" class="g-chip red" title="Về sảnh chính">Sảnh</button>
+        </div>
+      </header>
+
+      <!-- Main Option 5A Two-Panel PC Arcade Shell -->
+      <div class="game-shell-5a">
+        <!-- LEFT PANEL: Maximum-Area 15x13 Glossy Boom Arena Frame -->
+        <div class="arena-stage">
+          <div class="arena-frame boom-5a-frame">
+            <!-- Slim Boss Raid HP Bar (shown ONLY during Boss Raid when snap.boss exists) -->
+            <div id="boss-hp-bar" class="boss-hp-bar" hidden>
+              <span id="boss-hp-label" class="boss-hp-label">🐍 TỬ XÀ BASILISK</span>
+              <div class="boss-hp-track">
+                <div id="boss-hp-fill" class="boss-hp-fill" style="inline-size: 100%"></div>
+              </div>
+              <span id="boss-hp-text" class="boss-hp-text">24/24</span>
+            </div>
+
+            <canvas id="boom-canvas" width="1200" height="1088" aria-label="Đấu trường Hogwarts Boom Online"></canvas>
+            <canvas id="corner-minimap" class="corner-minimap" width="232" height="188" hidden aria-hidden="true"></canvas>
+            <div id="hud-banner" class="hud-banner" hidden>3</div>
+          </div>
+
+          <!-- Mobile Pro Floating Virtual Joystick + Action Controls -->
+          <div class="touch-controls">
+            <div id="touch-joystick" class="touch-joystick" role="application" aria-label="Cần điều khiển cảm ứng">
+              <div class="joy-base">
+                <span class="joy-arrow up" aria-hidden="true">▲</span>
+                <span class="joy-arrow down" aria-hidden="true">▼</span>
+                <span class="joy-arrow left" aria-hidden="true">◀</span>
+                <span class="joy-arrow right" aria-hidden="true">▶</span>
+                <div id="joy-knob" class="joy-knob"></div>
+              </div>
+            </div>
+            <div class="t-actions">
+              <div class="t-actions-top">
+                <button id="touch-remote-btn" type="button" class="t-btn remote" data-touch="remote" hidden title="Kích nổ bom điều khiển [X]">NỔ [X]</button>
+                <button id="touch-throw-btn" type="button" class="t-btn throw" data-touch="throwBomb" hidden title="Ném bóng qua tường [F]">NÉM [F]</button>
+                <button type="button" class="t-btn pink" data-touch="needle">KIM</button>
+                <button type="button" class="t-btn purple" data-touch="dart">TIÊU</button>
+              </div>
+              <div class="t-actions-main">
+                <button id="touch-ult-btn" type="button" class="t-btn ult" data-touch="ultimate">CHIÊU [R]</button>
+                <button id="touch-bomb-btn" type="button" class="t-btn boom" data-touch="bomb">BÓNG</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Drawer Backdrop (for < 960px slide-out drawer) -->
+        <div id="hud-backdrop" class="hud-backdrop" aria-hidden="true"></div>
+
+        <!-- RIGHT PANEL: Classic Boom Online 2007 Option 5A Column (216px desktop / slide-out drawer < 960px) -->
+        <aside id="side-hud" class="side-hud boom-5a-frame" aria-label="Bảng trận đấu Boom Online">
+          <!-- 1. Top Header: Golden Mode Pill + Big White Clock + Map Name + Online Net Pill -->
+          <div class="side-top">
+            <span id="hud-fps" class="fps-micro" hidden aria-hidden="true">60 FPS</span>
+            <button id="btn-close-hud" type="button" class="hud-close-btn" aria-label="Đóng bảng thông số">✕</button>
+            <div id="hud-mode-badge" class="mode-pill">ĐẤU TỰ DO (4 NGƯỜI)</div>
+            <div id="hud-clock" class="clock-num" title="60 FPS">02:30</div>
+            <div class="side-map-row">
+              <div id="hud-map-name" class="map-sub">Làng Xanh Quidditch</div>
+              <span id="hud-net-pill" class="net-ping-pill" hidden title="Trạng thái mạng Online">WS · --ms</span>
+            </div>
+          </div>
+
+          <!-- 2. Middle Well: 4 Classic Square Wizard Portraits OR Royale 20P Tactical Panel + Own Stats Strip -->
+          <div class="roster-well">
+            <div id="hud-roster" class="hud-roster" aria-label="4 phù thủy trong trận"></div>
+
+            <!-- Single Player Adventure 777-Stage Solo Panel (hidden outside Adventure mode!) -->
+            <div id="hud-adventure-panel" class="adventure-hud-panel" hidden aria-label="Thông số Phiêu Lưu 777 Màn">
+              <div class="adv-hud-stage-card">
+                <div class="adv-hud-stage-row">
+                  <strong id="adv-hud-stage-num" class="adv-hud-stage-num">TẦNG #1 / 777</strong>
+                  <span id="adv-hud-act" class="adv-hud-act-pill">Năm 1</span>
+                </div>
+                <div id="adv-hud-mutator" class="adv-hud-mutator" hidden></div>
+              </div>
+
+              <div class="adv-hud-hearts-card" title="Tim sinh tồn & Khiên Phép">
+                <div id="adv-hud-hearts" class="adv-hud-hearts">❤️❤️❤️</div>
+                <div class="adv-hud-score-row">
+                  <span id="adv-hud-score" class="adv-hud-score">0 đ</span>
+                  <span id="adv-hud-combo" class="adv-hud-combo" hidden>COMBO ×2</span>
+                </div>
+              </div>
+
+              <div id="adv-hud-objective" class="adv-hud-objective">⚔️ Diệt Quái: 0 / 3</div>
+
+              <div id="adv-self-slot" class="royale-self-slot adv-self-slot" aria-label="Phù thủy của bạn"></div>
+
+              <div id="adv-hud-buffs" class="adv-hud-buffs" title="Bùa nâng cấp đang mang theo"></div>
+            </div>
+
+            <!-- Royale 20P / Mega 31x25 Tactical Panel (hidden on 4P classic so 4P layout stays 100% untouched!) -->
+            <div id="hud-royale-panel" class="royale-panel" hidden aria-label="Bảng chiến thuật Đại Chiến 20 người">
+              <div class="royale-alive-card">
+                <div class="royale-alive-row">
+                  <span class="royale-alive-label">SỐNG SÓT:</span>
+                  <strong id="royale-alive-count" class="royale-alive-num">20 / 20</strong>
+                </div>
+                <div class="royale-sub-row">
+                  <span id="royale-my-ko" class="royale-ko-pill">Hạ: 0</span>
+                  <span id="royale-team-score" class="royale-team-pill" hidden>ĐỎ 10 · XANH 10</span>
+                </div>
+              </div>
+
+              <div id="royale-self-slot" class="royale-self-slot" aria-label="Phù thủy của bạn"></div>
+
+              <div class="royale-minimap-wrap" title="Bản đồ chiến thuật 31×25">
+                <canvas id="hud-minimap" class="hud-minimap" width="344" height="276" aria-label="Minimap chiến thuật 31x25"></canvas>
+              </div>
+
+              <div class="royale-top3-wrap" aria-label="Top 3 dẫn đầu">
+                <div class="royale-top3-title">TOP DẪN ĐẦU</div>
+                <div id="royale-top3" class="royale-top3-list"></div>
+              </div>
+            </div>
+
+            <div class="stats-strip-5a" title="Chỉ số phù thủy của bạn">
+              <span class="st-chip" title="Số Bóng Nước tối đa">💧<strong id="stat-bombs">1</strong></span>
+              <span class="st-chip" title="Độ dài tia nước">🔥<strong id="stat-power">2</strong></span>
+              <span class="st-chip" title="Tốc độ di chuyển">⚡<strong id="stat-speed">5</strong></span>
+              <span class="st-chip extra" id="stat-kick-wrap" title="Găng Đá Bom">🥾<strong id="stat-kick">—</strong></span>
+              <span class="st-chip extra" id="stat-glove-wrap" title="Găng Ném Bóng [F]">🥊<strong id="stat-glove">F</strong></span>
+              <span class="st-chip extra" id="stat-shield-wrap" title="Khiên Phép bảo hộ">🛡️<strong id="stat-shield">1</strong></span>
+              <span class="st-chip extra" id="stat-remote-wrap" title="Bom Điều Khiển [X]">📡<strong id="stat-remote">0</strong></span>
+              <span class="st-chip extra" id="stat-mount-wrap" title="Thú Cưỡi Phép">✨<strong id="stat-mount">Không</strong></span>
+            </div>
+          </div>
+
+          <!-- 3. Bottom Skill Well: [E] Kim + [Q] Tiêu + [R] Tuyệt Chiêu + Ultra-Slim [X] Remote & Quick Emotes -->
+          <div class="items-well-5a item-actions-5a">
+            <div class="items-main-row">
+              <button id="btn-use-needle" type="button" class="item-slot-5a item-btn-5a" disabled title="Kim Chích thoát Bóng Nước [E]">
+                <span class="item-box-5a">
+                  <canvas id="icon-needle" width="72" height="72" class="item-icon-canvas"></canvas>
+                  <img id="img-needle" class="item-icon-img" alt="" hidden />
+                  <span id="qty-needle" class="item-qty-badge" hidden>×0</span>
+                </span>
+                <span id="txt-needle" class="item-label-5a">[E] Kim</span>
+              </button>
+
+              <button id="btn-use-dart" type="button" class="item-slot-5a item-btn-5a" disabled title="Phi Tiêu cứu đồng đội hoặc nổ bóng từ xa [Q]">
+                <span class="item-box-5a">
+                  <canvas id="icon-dart" width="72" height="72" class="item-icon-canvas"></canvas>
+                  <img id="img-dart" class="item-icon-img" alt="" hidden />
+                  <span id="qty-dart" class="item-qty-badge" hidden>×0</span>
+                </span>
+                <span id="txt-dart" class="item-label-5a">[Q] Tiêu</span>
+              </button>
+
+              <button id="btn-use-ult" type="button" class="item-slot-5a item-btn-5a hud-ult-btn" disabled title="Tuyệt Chiêu [R]">
+                <span class="item-box-5a ult-box-5a">
+                  <span id="ult-cd-fill" class="ult-cd-fill" aria-hidden="true"></span>
+                  <span id="ult-icon" class="ult-icon" aria-hidden="true">✨</span>
+                  <span id="ult-cd-text" class="ult-cd-badge">3.5s</span>
+                </span>
+                <span id="txt-ult" class="item-label-5a">[R] Chiêu</span>
+              </button>
+            </div>
+
+            <div class="hud-sub-bar">
+              <button id="btn-use-remote" type="button" class="hud-remote-btn" disabled title="Kích nổ Bom Điều Khiển [X]">[X] Nổ</button>
+              <div class="hud-emote-strip" role="group" aria-label="Biểu cảm nhanh">
+                <button type="button" class="hud-emote-btn" data-emote="sos" title="Cứu tôi! [F1]">🆘</button>
+                <button type="button" class="hud-emote-btn" data-emote="haha" title="Haha! [F2]">😆</button>
+                <button type="button" class="hud-emote-btn" data-emote="warn" title="Coi chừng! [F3]">⚡</button>
+                <button type="button" class="hud-emote-btn" data-emote="gg" title="Đỉnh quá! [F4]">🏆</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Ultra-Slim Bottom Utility Row -->
+          <div class="side-footer-5a">
+            <button id="btn-rematch" type="button" class="util-btn gold" title="Chơi lại ván mới">↻ Chơi lại</button>
+            <button id="btn-toggle-mute" type="button" class="util-btn icon util-btn-sound" title="Bật/Tắt âm thanh [M]" aria-label="Âm thanh"><svg class="util-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.8a8.8 8.8 0 0 1 0 12.4"/></svg></button>
+            <button id="btn-toggle-crt" type="button" class="util-btn icon" title="Đổi sắc màu HD/Vivid [P]" aria-label="Sắc màu">HD</button>
+            <button id="btn-back-menu" type="button" class="util-btn danger" title="Quay về sảnh chính">Sảnh</button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- End Match Summary Modal -->
+      <div id="screen-end" class="end-overlay match-overlay" hidden>
+        <div class="end-victory-halo" aria-hidden="true"></div>
+        <div class="end-modal boom-frame">
+          <div id="end-winner-showcase" class="end-winner-showcase" hidden></div>
+          <h2 id="end-title" class="end-title">KẾT QUẢ TRẬN ĐẤU</h2>
+          <div id="end-rank-banner" class="end-rank-banner" hidden></div>
+          <div id="boss-mvp-board" class="boss-mvp-board" hidden></div>
+          <table class="g-table">
+            <thead>
+              <tr>
+                <th>PHÙ THỦY</th>
+                <th>TRẠNG THÁI</th>
+                <th>HẠ (KO)</th>
+                <th>CỨU BỒ</th>
+              </tr>
+            </thead>
+            <tbody id="end-table"></tbody>
+          </table>
+          <div class="end-actions">
+            <button id="btn-end-menu" type="button" class="g-btn sky">VỀ SẢNH CHÍNH</button>
+            <button id="btn-end-replay" type="button" class="g-btn emerald">ĐẤU VÁN MỚI →</button>
+          </div>
+        </div>
+      </div>
+      <!-- Native <dialog> Modals for Single Player Adventure (Clear + 3-Card Buff Draft & Fail Retry) -->
+      <dialog id="adventure-clear-dialog" class="adv-dialog boom-frame" closedby="none" aria-labelledby="adv-clear-title">
+        <div class="adv-dialog-inner">
+          <div id="adv-clear-stars" class="adv-clear-stars" aria-label="Số sao đạt được">★★★</div>
+          <h1 id="adv-clear-title" class="adv-dialog-title">VƯỢT TẦNG #1 THÀNH CÔNG!</h1>
+          <p id="adv-clear-sub" class="adv-dialog-sub">Điểm tầng: +1,200 · Tổng điểm chuyến đi: 1,200</p>
+
+          <div id="adv-buff-section" class="adv-buff-section">
+            <div class="adv-buff-heading">✨ CHỌN 1 BÙA NÂNG CẤP CHO TẦNG TIẾP THEO</div>
+            <div id="adv-buff-choices" class="adv-buff-choices"></div>
+          </div>
+
+          <div class="adv-dialog-actions">
+            <button id="btn-adv-clear-replay" type="button" class="g-btn gold sm">↻ Đánh lại (Săn 3★)</button>
+            <button id="btn-adv-clear-map" type="button" class="g-btn sky sm">🗺️ Về Bản Đồ 777</button>
+          </div>
+        </div>
+      </dialog>
+
+      <dialog id="adventure-fail-dialog" class="adv-dialog adv-dialog-fail boom-frame" aria-labelledby="adv-fail-title">
+        <div class="adv-dialog-inner">
+          <div class="adv-fail-emoji" aria-hidden="true">💔</div>
+          <h1 id="adv-fail-title" class="adv-dialog-title">HẾT TIM TẠI TẦNG #1!</h1>
+          <p id="adv-fail-sub" class="adv-dialog-sub">Đừng nản chí — bạn được hồi đầy Tim và giữ nguyên Bùa của chuyến đi để thử lại ngay!</p>
+          <div class="adv-dialog-actions">
+            <button id="btn-adv-fail-map" type="button" class="g-btn sky">🗺️ VỀ BẢN ĐỒ 777</button>
+            <button id="btn-adv-fail-retry" type="button" class="g-btn emerald" autofocus>↻ THỬ LẠI TẦNG NÀY →</button>
+          </div>
+        </div>
+      </dialog>
+    </section>
+  </div>
+
+  <script type="module" src="./src/main.js?v=16.0"></script>
+</body>
+</html>

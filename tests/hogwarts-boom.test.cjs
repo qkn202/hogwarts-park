@@ -1,0 +1,2208 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const {
+  GRID_W,
+  GRID_H,
+  MEGA_GRID_W,
+  MEGA_GRID_H,
+  MAX_ROYALE_PLAYERS,
+  TILE_PX,
+  TOP_PAD,
+  CANVAS_W,
+  CANVAS_H,
+  TILE,
+  WALL_CATALOG,
+  ULTIMATE_ARCHETYPES,
+  CHARACTERS,
+  CHAR_BY_ID,
+  ITEMS,
+  BOSSES,
+  BOSS_BY_ID,
+  getDefaultBossForMap,
+  EMOTES,
+  EMOTE_BY_ID
+} = require('../boom/shared/catalog.mjs');
+const { MAPS, resolveMapLayout, buildSuddenDeathSpiral } = require('../boom/shared/maps.mjs');
+const Engine = require('../boom/shared/boom-engine.mjs');
+const { server, boomRooms, boomSockets, reapStaleRooms } = require('../server.cjs');
+
+test('All 4 Hogwarts Boom maps have valid full 15x13 (40px, 600x544) blueprints with open corner spawns and AI matches finish cleanly', () => {
+  assert.equal(TILE_PX, 40);
+  assert.equal(TOP_PAD, 24);
+  assert.equal(CANVAS_W, 600);
+  assert.equal(CANVAS_H, 544);
+  assert.equal(MAPS.length, 8);
+  for (const m of MAPS.slice(0, 4)) {
+    assert.equal(m.isMega, false);
+    assert.equal(m.baseGrid.length, GRID_W * GRID_H);
+    assert.deepEqual(m.spawns[0], { x: 0, y: 0 }, `${m.id} starts at true outer corner (0,0)`);
+    assert.deepEqual(m.spawns[1], { x: 14, y: 12 }, `${m.id} opposite corner at (14,12)`);
+    for (const sp of m.spawns) {
+      assert.equal(m.baseGrid[sp.y * GRID_W + sp.x], TILE.EMPTY, `${m.id} spawn tile open`);
+    }
+  }
+
+  for (const [mode, mapIndex] of [['ffa', 0], ['team', 1], ['ffa', 2], ['boss', 3]]) {
+    const room = Engine.createBoomRoom({ mode, mapIndex, seed: 100 + mapIndex });
+    Engine.startMatch(room, { mode, mapIndex });
+    assert.equal(room.players.length, 4);
+    let ticks = 0;
+    while (room.status !== 'finished' && ticks < 60 * 160) {
+      Engine.tick(room, Engine.DT);
+      ticks++;
+    }
+    assert.equal(room.status, 'finished', `${mode} map ${mapIndex + 1} completes cleanly`);
+    assert.ok(room.winnerText.length > 0);
+  }
+});
+
+test('Corner-Assist slides off-center wizard cleanly around solid walls without getting stuck', () => {
+  const room = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 5 });
+  Engine.addLobbyPlayer(room, { id: 'p1', name: 'Harry', charId: 'harry' });
+  Engine.startMatch(room, { mode: 'ffa', mapIndex: 0 });
+  room.status = 'playing';
+  const p = room.players.find((q) => q.id === 'p1');
+  // Place slightly below the center of lane y=0 so moving right brushes the solid corner at (1,1)
+  p.x = 0.5;
+  p.y = 0.78;
+  Engine.setPlayerInput(room, 'p1', { right: true });
+  for (let i = 0; i < 30; i++) Engine.tick(room, Engine.DT);
+  assert.ok(p.x > 1.2, `Corner-Assist guided wizard around corner (x=${p.x.toFixed(2)})`);
+});
+
+test('Water Balloon chain reaction, Mount protection, Bubble Trap, Ally Rescue, Enemy Pop KO, Needle & Magic Dart', () => {
+  const room = Engine.createBoomRoom({ mode: 'team', mapIndex: 0, seed: 9 });
+  Engine.addLobbyPlayer(room, { id: 'p1', name: 'Harry', charId: 'harry' });
+  Engine.addLobbyPlayer(room, { id: 'p2', name: 'Draco', charId: 'draco' });
+  Engine.addLobbyPlayer(room, { id: 'p3', name: 'Ron', charId: 'ron' });
+  Engine.startMatch(room, { mode: 'team', mapIndex: 0 });
+  room.status = 'playing';
+  // Clear a horizontal test corridor on row y=1
+  for (let x = 1; x <= 7; x++) room.grid[1 * GRID_W + x] = TILE.EMPTY;
+
+  const p1 = room.players.find((q) => q.id === 'p1'); // team 0
+  const p2 = room.players.find((q) => q.id === 'p2'); // team 1 (enemy)
+  const p3 = room.players.find((q) => q.id === 'p3'); // team 0 (ally)
+  const p4 = room.players[3];
+  p4.status = 'dead'; // keep bots out of test lane
+
+  // 1. Chain reaction: p1 places bomb at (2,1), p3 places bomb at (3,1); fuse on bomb 1 detonates both!
+  p1.x = 2.5; p1.y = 1.5; p1.power = 2; p1.mount = 'owl';
+  p3.x = 3.5; p3.y = 1.5; p3.power = 2;
+  Engine.placeBomb(room, p1);
+  Engine.placeBomb(room, p3);
+  assert.equal(room.bombs.length, 2);
+  // Move p1 to (4.5, 1.5) (hit by bomb 2's splash!) and p2 far away first
+  p1.x = 4.5; p1.y = 1.5;
+  p3.x = 1.5; p3.y = 1.5; p3.invulnTimer = 5;
+  p2.x = 13.5; p2.y = 11.5;
+  room.bombs[0].fuse = 0.01;
+  Engine.tick(room, Engine.DT);
+  assert.equal(room.bombs.length, 0, 'chain reaction detonated both bombs simultaneously');
+  assert.equal(p1.mount, null, 'Mount absorbed water splash hit');
+  assert.equal(p1.status, 'alive', 'Wizard stays free after Mount save');
+
+  // 2. Without Mount, splash traps wizard in Water Bubble; Ally rescues!
+  room.splashes = [];
+  p1.invulnTimer = 0;
+  room.splashes.push({ x: 4, y: 1, kind: 'center', timer: 0.4, ownerId: 'p2', team: 1, isBoss: false });
+  Engine.tick(room, Engine.DT);
+  assert.equal(p1.status, 'trapped', 'Splash traps wizard in Water Bubble');
+  // Ally p3 runs into trapped p1 -> Rescue!
+  room.splashes = [];
+  p3.x = 4.5; p3.y = 1.5;
+  Engine.tick(room, Engine.DT);
+  assert.equal(p1.status, 'alive', 'Same-team ally rescued trapped wizard');
+  assert.equal(p3.rescues, 1);
+
+  // 3. Needle self-escape
+  p1.status = 'trapped'; p1.trapTimer = 4.0; p1.needles = 1; p1.invulnTimer = 0;
+  p3.x = 1.5; p3.y = 1.5;
+  Engine.setPlayerInput(room, 'p1', { needle: true });
+  Engine.tick(room, Engine.DT);
+  assert.equal(p1.status, 'alive', 'Needle freed trapped wizard');
+  assert.equal(p1.needles, 0);
+
+  // 4. Enemy touch pops trapped wizard for instant KO!
+  p2.status = 'trapped'; p2.trapTimer = 4.0; p2.x = 5.5; p2.y = 1.5;
+  p1.x = 5.4; p1.y = 1.5;
+  Engine.tick(room, Engine.DT);
+  assert.equal(p2.status, 'dead', 'Enemy touch popped trapped bubble for KO');
+  assert.equal(p1.kills, 1);
+
+  // 5. Magic Dart rescues ally (increments rescues) AND detonates a waiting bomb remotely!
+  p4.status = 'alive'; p4.x = 13.5; p4.y = 11.5; room.status = 'playing';
+  p3.status = 'trapped'; p3.trapTimer = 4.0; p3.x = 4.5; p3.y = 1.5;
+  p1.x = 1.5; p1.y = 1.5; p1.dir = 'right'; p1.darts = 2; p1.dartCooldown = 0; p1.prevDartPressed = false;
+  Engine.setPlayerInput(room, 'p1', { dart: true });
+  for (let i = 0; i < 20; i++) Engine.tick(room, Engine.DT);
+  assert.equal(p3.status, 'alive', 'Magic Dart rescued trapped teammate');
+  assert.equal(p1.rescues, 1, 'Magic Dart ally rescue increments rescues counter');
+
+  p3.x = 1.5; p3.y = 11.5;
+  p1.x = 1.5; p1.y = 1.5; p1.dir = 'right'; p1.dartCooldown = 0; p1.prevDartPressed = false;
+  Engine.setPlayerInput(room, 'p1', { dart: false });
+  Engine.tick(room, Engine.DT);
+  room.bombs.push({ id: 999, ownerId: 'p2', team: 1, x: 4.5, y: 1.5, vx: 0, vy: 0, power: 2, fuse: 2.5, passIds: new Set(), isBossBomb: false });
+  Engine.setPlayerInput(room, 'p1', { dart: true });
+  for (let i = 0; i < 25; i++) Engine.tick(room, Engine.DT);
+  assert.equal(room.bombs.some((b) => b.id === 999), false, 'Magic Dart remotely detonated target bomb 999');
+});
+
+test('Kick Bomb sliding, Conveyor Belts, Floo Teleporter, Boss Basilisk defeat, and Sudden Death', () => {
+  // 1. Real Hagrid Kick Bomb sliding (tryKickBomb) + Conveyor Belt on Map 2
+  const r2 = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 1, seed: 12 });
+  Engine.addLobbyPlayer(r2, { id: 'h', name: 'Hagrid', charId: 'hagrid' });
+  Engine.startMatch(r2, { mode: 'ffa', mapIndex: 1 });
+  r2.status = 'playing';
+  const hagrid = r2.players.find((q) => q.id === 'h');
+  assert.equal(hagrid.hasKick, true, 'Hagrid starts with Kick Bomb');
+  // Clear row y=1 tiles 1..6 and drive Hagrid directly into bomb at (3,1) to exercise tryKickBomb()
+  for (let x = 1; x <= 6; x++) r2.grid[1 * GRID_W + x] = TILE.EMPTY;
+  hagrid.x = 2.4; hagrid.y = 1.5;
+  const kickedBomb = { id: 499, ownerId: 'h', team: 0, x: 3.5, y: 1.5, vx: 0, vy: 0, power: 2, fuse: 2.5, passIds: new Set(), isBossBomb: false };
+  r2.bombs.push(kickedBomb);
+  Engine.setPlayerInput(r2, 'h', { right: true });
+  for (let i = 0; i < 8; i++) Engine.tick(r2, Engine.DT);
+  assert.ok(kickedBomb.vx > 0 && kickedBomb.x > 4.0, `Hagrid kicked bomb sliding right (vx=${kickedBomb.vx}, x=${kickedBomb.x.toFixed(2)})`);
+  Engine.setPlayerInput(r2, 'h', {});
+
+  // Place bomb on Conveyor Right (x=4, y=2 on full 15x13 Diagon Alley loop)
+  const convBomb = { id: 500, ownerId: 'h', team: 0, x: 4.5, y: 2.5, vx: 0, vy: 0, power: 2, fuse: 2.5, passIds: new Set(), isBossBomb: false };
+  r2.bombs.push(convBomb);
+  Engine.tick(r2, Engine.DT);
+  assert.ok(convBomb.vx > 0, 'Conveyor belt slides bomb right');
+
+  // 2. Floo Fireplace Teleport on Map 3
+  const r3 = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 2, seed: 13 });
+  Engine.addLobbyPlayer(r3, { id: 'p1', name: 'Luna', charId: 'luna' });
+  Engine.startMatch(r3, { mode: 'ffa', mapIndex: 2 });
+  r3.status = 'playing';
+  const luna = r3.players.find((q) => q.id === 'p1');
+  const floo0 = MAPS[2].flooA[0];
+  const floo1 = MAPS[2].flooA[1];
+  luna.x = floo0.x + 0.5; luna.y = floo0.y + 0.5; luna.flooCooldown = 0;
+  Engine.tick(r3, Engine.DT);
+  assert.equal(Math.floor(luna.x), floo1.x, 'Floo fireplace teleported wizard X');
+  assert.equal(Math.floor(luna.y), floo1.y, 'Floo fireplace teleported wizard Y');
+
+  // 3. Boss Basilisk damage & Co-op Victory on Map 4
+  const r4 = Engine.createBoomRoom({ mode: 'boss', mapIndex: 3, seed: 14 });
+  Engine.addLobbyPlayer(r4, { id: 'p1', name: 'Harry', charId: 'harry' });
+  Engine.startMatch(r4, { mode: 'boss', mapIndex: 3 });
+  r4.status = 'playing';
+  assert.ok(r4.boss && r4.boss.alive);
+  r4.boss.hp = 1;
+  r4.boss.hitCooldown = 0;
+  r4.splashes.push({ x: Math.floor(r4.boss.x), y: Math.floor(r4.boss.y), kind: 'center', timer: 0.4, ownerId: 'p1', team: 0, isBoss: false });
+  Engine.tick(r4, Engine.DT);
+  assert.equal(r4.boss.alive, false, 'Final water splash defeats Basilisk Boss');
+  assert.equal(r4.status, 'finished');
+
+  // 4. Sudden Death falling stone block in FFA
+  r2.timeLeft = 40;
+  for (let i = 0; i < 90; i++) Engine.tick(r2, Engine.DT);
+  assert.ok(Array.from(r2.grid).includes(TILE.SUDDEN), 'Sudden Death dropped indestructible castle stone blocks');
+});
+
+test('Online Boom Multiplayer HTTP + SSE integration (2 players: create, join, SSE stream, select, start, input, leave)', async () => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  const post = async (urlPath, body) => {
+    const res = await fetch(base + urlPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return { status: res.status, data: await res.json() };
+  };
+
+  try {
+    const h = await (await fetch(base + '/api/health')).json();
+    assert.equal(h.ok, true);
+    assert.equal(h.game, 'hogwarts-boom-online');
+    assert.equal(h.version, '15.0.0');
+
+    const c = await post('/api/boom/create', { name: 'HostHarry', charId: 'harry', mode: 'team', mapIndex: 0 });
+    assert.equal(c.status, 200);
+    assert.equal(c.data.code.length, 6);
+
+    const j = await post('/api/boom/join', { code: c.data.code, name: 'AllyHermione', charId: 'hermione' });
+    assert.equal(j.status, 200);
+
+    // Select character & team + update room settings + verify guest cannot call host-only settings
+    const sel = await post('/api/boom/select', { code: c.data.code, id: j.data.id, token: j.data.token, charId: 'luna', team: 0 });
+    assert.equal(sel.status, 200);
+    const forbidden = await post('/api/boom/settings', { code: c.data.code, id: j.data.id, token: j.data.token, mapIndex: 2 });
+    assert.equal(forbidden.status, 403, 'non-host rejected from host-only /api/boom/settings');
+    const set = await post('/api/boom/settings', { code: c.data.code, id: c.data.id, token: c.data.token, mode: 'team', mapIndex: 1 });
+    assert.equal(set.status, 200);
+
+    const roomsList = await (await fetch(base + '/api/boom/rooms')).json();
+    assert.ok(roomsList.some((r) => r.code === c.data.code && r.mapIndex === 1), 'open room listed via /api/boom/rooms');
+
+    const firstSse = await new Promise((resolve, reject) => {
+      const req = http.get(
+        `${base}/api/boom/events?code=${c.data.code}&id=${c.data.id}&token=${c.data.token}`,
+        (res) => {
+          let buf = '';
+          res.on('data', (chunk) => {
+            buf += chunk.toString('utf8');
+            const m = buf.match(/data: (\{.*\})\n\n/);
+            if (m) {
+              req.destroy();
+              resolve(JSON.parse(m[1]));
+            }
+          });
+        }
+      );
+      req.on('error', reject);
+      setTimeout(() => { req.destroy(); reject(new Error('SSE timeout')); }, 3000);
+    });
+    assert.equal(firstSse.code, c.data.code);
+    assert.equal(firstSse.lobbyPlayers.length, 2);
+    assert.equal(firstSse.lobbyPlayers.find((p) => p.id === j.data.id)?.charId, 'luna');
+
+    const st = await post('/api/boom/start', { code: c.data.code, id: c.data.id, token: c.data.token });
+    assert.equal(st.status, 200);
+    assert.equal(st.data.status, 'countdown');
+
+    // Verify BOTH human players spawned in room.players (no eviction mid-handshake/reconnect) + 2v2 balanced teams
+    const activeRoom = boomRooms.get(c.data.code);
+    assert.ok(activeRoom, 'active room retained after start');
+    const humanInMatch = activeRoom.players.filter((p) => !p.isBot);
+    assert.equal(humanInMatch.length, 2, 'both HostHarry and AllyHermione spawned as human players');
+    assert.equal(activeRoom.players.filter((p) => p.team === 0).length, 2, 'balanced 2v2 team 0 count');
+    assert.equal(activeRoom.players.filter((p) => p.team === 1).length, 2, 'balanced 2v2 team 1 count');
+
+    const inpHost = await post('/api/boom/input', {
+      code: c.data.code, id: c.data.id, token: c.data.token,
+      input: { right: true, bomb: true }
+    });
+    assert.equal(inpHost.status, 200);
+    const inpGuest = await post('/api/boom/input', {
+      code: c.data.code, id: j.data.id, token: j.data.token,
+      input: { left: true }
+    });
+    assert.equal(inpGuest.status, 200, 'guest input accepted cleanly even before SSE finishes handshaking');
+
+    const backLobby = await post('/api/boom/lobby', { code: c.data.code, id: c.data.id, token: c.data.token });
+    assert.equal(backLobby.status, 200);
+
+    const leave1 = await post('/api/boom/leave', { code: c.data.code, id: c.data.id, token: c.data.token });
+    assert.equal(leave1.status, 200, 'host leave succeeded');
+    const leave2 = await post('/api/boom/leave', { code: c.data.code, id: j.data.id, token: j.data.token });
+    assert.equal(leave2.status, 200, 'guest leave succeeded');
+    assert.equal(boomRooms.has(c.data.code), false, 'empty room cleaned up');
+
+    // Security & DoS hardening checks:
+    // 1. Malformed percent-encoding URI must NOT crash server or throw UnhandledPromiseRejection
+    const badUri1 = await fetch(base + '/src/%E0%A4%A');
+    assert.equal(badUri1.status, 404, 'malformed /src URI handled safely with 404');
+    const badUri2 = await fetch(base + '/shared/%');
+    assert.equal(badUri2.status, 404, 'malformed /shared URI handled safely with 404');
+
+    // 2. Prototype-key charId ('toString', 'constructor') safely rejected/fallback, startMatch spawns human cleanly
+    assert.equal(Object.getPrototypeOf(CHAR_BY_ID), null, 'CHAR_BY_ID uses null prototype');
+    const protoRoom = await post('/api/boom/create', { name: 'ProtoTester', charId: 'toString', mode: 'ffa' });
+    assert.equal(protoRoom.status, 200);
+    const createdChar = protoRoom.data.snapshot.lobbyPlayers[0].charId;
+    assert.ok(Object.hasOwn(CHAR_BY_ID, createdChar), `charId 'toString' fell back to valid character (${createdChar})`);
+    await post('/api/boom/select', { code: protoRoom.data.code, id: protoRoom.data.id, token: protoRoom.data.token, charId: 'constructor' });
+    const protoStart = await post('/api/boom/start', { code: protoRoom.data.code, id: protoRoom.data.id, token: protoRoom.data.token });
+    assert.equal(protoStart.status, 200, 'startMatch succeeds cleanly after prototype-key charId attempts');
+    assert.ok(
+      boomRooms.get(protoRoom.data.code)?.players.some((p) => p.id === protoRoom.data.id),
+      'ProtoTester retained and spawned in match players'
+    );
+
+    // 3. Orphaned room (created without ever opening SSE) is reaped cleanly after TTL
+    const orphan = await post('/api/boom/create', { name: 'NeverSSE', charId: 'ron', mode: 'ffa' });
+    assert.equal(orphan.status, 200);
+    assert.equal(boomRooms.get(orphan.data.code).lobbyPlayers[0].connected, false, 'online player starts connected=false until SSE');
+    const reaped = reapStaleRooms(Date.now() + 35000);
+    assert.ok(reaped >= 1, 'reapStaleRooms reaped orphaned lobby room');
+    assert.equal(boomRooms.has(orphan.data.code), false, 'orphaned room evicted from boomRooms');
+    // Clean up protoRoom and assert HTTP 200
+    const leaveProto = await post('/api/boom/leave', { code: protoRoom.data.code, id: protoRoom.data.id, token: protoRoom.data.token });
+    assert.equal(leaveProto.status, 200, 'protoRoom leave succeeded');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Engine snapshot exposes additive bomb ownerCharId/sliding and Boss Raid telegraph fields', () => {
+  const room = Engine.createBoomRoom({ mode: 'boss', mapIndex: 3, seed: 55 });
+  Engine.addLobbyPlayer(room, { id: 'p1', name: 'Harry', charId: 'harry' });
+  Engine.startMatch(room, { mode: 'boss', mapIndex: 3 });
+  room.status = 'playing';
+
+  const harry = room.players.find((q) => q.id === 'p1');
+  assert.ok(Engine.placeBomb(room, harry), 'Harry placed bomb cleanly');
+  const placed = room.bombs[0];
+  assert.equal(placed.ownerCharId, 'harry', 'placeBomb attaches ownerCharId');
+
+  // Stationary bomb: ownerCharId present, sliding omitted
+  let snap = Engine.getSnapshot(room, false);
+  const snapBomb = snap.bombs.find((b) => b.id === placed.id);
+  assert.equal(snapBomb.ownerCharId, 'harry');
+  assert.equal(Object.hasOwn(snapBomb, 'sliding'), false, 'stationary bomb omits sliding flag');
+
+  // Sliding bomb: sliding === true attached
+  placed.vx = 9.5;
+  snap = Engine.getSnapshot(room, false);
+  const slidingSnapBomb = snap.bombs.find((b) => b.id === placed.id);
+  assert.equal(slidingSnapBomb.sliding, true, 'moving bomb sets sliding=true');
+
+  // Boss Raid telegraph: false when attackTimer > 0.65, true when <= 0.65, false when dead
+  room.boss.attackTimer = 1.5;
+  assert.equal(Engine.getSnapshot(room, false).boss.telegraph, false, 'boss.telegraph is false while attackTimer > 0.65');
+  room.boss.attackTimer = 0.65;
+  assert.equal(Engine.getSnapshot(room, false).boss.telegraph, true, 'boss.telegraph is true at attackTimer <= 0.65');
+  room.boss.attackTimer = 0.25;
+  assert.equal(Engine.getSnapshot(room, false).boss.telegraph, true, 'boss.telegraph stays true just before attack');
+  room.boss.alive = false;
+  assert.equal(Engine.getSnapshot(room, false).boss.telegraph, false, 'defeated boss does not telegraph');
+});
+
+test('GET /assets/ serves real asset files with 200 and blocks path traversal with 404', async () => {
+  const assetsDir = path.resolve(__dirname, '../boom/assets');
+  const existingManifest = path.join(assetsDir, 'manifest.json');
+  const hasRealManifest = fs.existsSync(existingManifest);
+  const createdAssetsDir = !fs.existsSync(assetsDir);
+  const probeName = hasRealManifest ? 'manifest.json' : '_test_manifest_probe.json';
+  const probePath = path.join(assetsDir, probeName);
+
+  if (!hasRealManifest) {
+    fs.mkdirSync(assetsDir, { recursive: true });
+    fs.writeFileSync(probePath, JSON.stringify({ version: '11.0.0', sprites: {} }), 'utf8');
+  }
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  const rawGetStatus = (rawPath) =>
+    new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method: 'GET', path: rawPath }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+
+  try {
+    // 1. Valid asset file served with HTTP 200 and JSON content type
+    const okRes = await fetch(`${base}/assets/${probeName}`);
+    assert.equal(okRes.status, 200, `GET /assets/${probeName} returns 200`);
+    assert.match(okRes.headers.get('content-type') || '', /application\/json/);
+    const manifestJson = await okRes.json();
+    assert.equal(typeof manifestJson, 'object');
+
+    // 2. Non-existent asset returns 404
+    const missingRes = await fetch(`${base}/assets/does-not-exist-5a.png`);
+    assert.equal(missingRes.status, 404, 'missing asset returns 404');
+
+    // 3. Path traversal (both raw and percent-encoded) blocked with 404
+    assert.equal(await rawGetStatus('/assets/../../package.json'), 404, 'raw /assets/../../package.json blocked with 404');
+    assert.equal(
+      await rawGetStatus('/assets/%2e%2e/%2e%2e/package.json'),
+      404,
+      'percent-encoded /assets/%2e%2e/%2e%2e/package.json blocked with 404'
+    );
+    assert.equal(await rawGetStatus('/assets/%E0%A4%A'), 404, 'malformed /assets/ URI handled safely with 404');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    if (!hasRealManifest && fs.existsSync(probePath)) {
+      fs.unlinkSync(probePath);
+    }
+    if (createdAssetsDir && fs.existsSync(assetsDir) && fs.readdirSync(assetsDir).length === 0) {
+      fs.rmdirSync(assetsDir);
+    }
+  }
+});
+
+test('All 8 Hogwarts maps & 31x25 Mega arenas have 20 unique safe spawns (spacing >= 6, >= 3 open neighbors) & valid spiral', () => {
+  assert.equal(MEGA_GRID_W, 31);
+  assert.equal(MEGA_GRID_H, 25);
+  assert.equal(MAX_ROYALE_PLAYERS, 20);
+  assert.equal(MAPS.length, 8);
+  assert.equal(WALL_CATALOG.length, 5);
+
+  const expectedThemes = ['village', 'diagon', 'dungeon', 'greathall', 'hogsmeade', 'forest', 'stadium', 'maze'];
+  MAPS.forEach((m, idx) => {
+    assert.equal(m.theme, expectedThemes[idx], `Map ${idx} theme matches ${expectedThemes[idx]}`);
+    assert.equal(m.isMega, idx >= 4, `Map ${idx} isMega flag`);
+  });
+
+  // Verify ALL 8 maps resolve cleanly to 31x25 Mega arenas with 20 safe spawns
+  for (let idx = 0; idx < MAPS.length; idx++) {
+    const layout = resolveMapLayout(idx, 'royale');
+    assert.equal(layout.width, MEGA_GRID_W, `Map ${idx} mega width === 31`);
+    assert.equal(layout.height, MEGA_GRID_H, `Map ${idx} mega height === 25`);
+    assert.equal(layout.isMega, true);
+    assert.equal(layout.baseGrid.length, MEGA_GRID_W * MEGA_GRID_H);
+    assert.equal(layout.spawns.length, 20, `Map ${idx} has exactly 20 spawns`);
+
+    const seen = new Set();
+    for (let i = 0; i < layout.spawns.length; i++) {
+      const sp = layout.spawns[i];
+      const key = `${sp.x},${sp.y}`;
+      assert.equal(seen.has(key), false, `Map ${idx} spawn (${key}) is unique`);
+      seen.add(key);
+      assert.ok(sp.x >= 0 && sp.x < MEGA_GRID_W && sp.y >= 0 && sp.y < MEGA_GRID_H);
+      assert.equal(layout.baseGrid[sp.y * MEGA_GRID_W + sp.x], TILE.EMPTY, `Map ${idx} spawn (${key}) is EMPTY`);
+
+      // Spacing >= 6 between every pair of spawns
+      for (let j = i + 1; j < layout.spawns.length; j++) {
+        const other = layout.spawns[j];
+        const dist = Math.hypot(sp.x - other.x, sp.y - other.y);
+        assert.ok(dist >= 6, `Map ${idx} spawn distance (${dist.toFixed(1)}) >= 6 between (${sp.x},${sp.y}) and (${other.x},${other.y})`);
+      }
+
+      // Every spawn must have >= 3 open adjacent walkable tiles!
+      let openNeighbors = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = sp.x + dx;
+        const ny = sp.y + dy;
+        if (nx >= 0 && nx < MEGA_GRID_W && ny >= 0 && ny < MEGA_GRID_H) {
+          const nt = layout.baseGrid[ny * MEGA_GRID_W + nx];
+          if (!Engine.isSolidTile(nt)) openNeighbors++;
+        }
+      }
+      assert.ok(openNeighbors >= 3, `Map ${idx} spawn (${key}) has >= 3 open adjacent tiles (got ${openNeighbors})`);
+    }
+  }
+
+  // Verify signature tactical tiles on each themed Mega arena
+  const hasTile = (layout, tile) => layout.baseGrid.includes(tile);
+  const diagonMega = resolveMapLayout(1, 'royale');
+  assert.ok(hasTile(diagonMega, TILE.EXPLOSIVE), 'Diagon Mega includes Weasley Explosive Barrels');
+  assert.ok(hasTile(diagonMega, TILE.CONV_R), 'Diagon Mega includes Conveyor loop');
+
+  const dungeonMega = resolveMapLayout(2, 'royale');
+  assert.ok(hasTile(dungeonMega, TILE.REINFORCED), 'Dungeon Mega includes Reinforced 2-HP walls');
+  assert.ok(hasTile(dungeonMega, TILE.MAGIC_WALL), 'Dungeon Mega includes Magic Crystal walls');
+  assert.ok(dungeonMega.flooA.length >= 2 && dungeonMega.flooB.length >= 2, 'Dungeon Mega includes Floo A & B pairs');
+
+  const hogsmeade = resolveMapLayout(4, 'ffa');
+  assert.equal(hogsmeade.isMega, true, 'Native Mega map resolves to 31x25 even in FFA');
+  assert.ok(hasTile(hogsmeade, TILE.ICE_WALL) && hasTile(hogsmeade, TILE.ICE_FLOOR), 'Hogsmeade has Ice Wall & Ice Floor');
+  assert.ok(hasTile(hogsmeade, TILE.REINFORCED) && hasTile(hogsmeade, TILE.BUSH), 'Hogsmeade has Reinforced walls & Pine bushes');
+
+  const forest = resolveMapLayout(5, 'ffa');
+  assert.ok(hasTile(forest, TILE.BUSH) && hasTile(forest, TILE.MAGIC_WALL), 'Forbidden Forest has Bushes & Magic Walls');
+  assert.ok(hasTile(forest, TILE.REINFORCED) && hasTile(forest, TILE.EXPLOSIVE), 'Forbidden Forest has Reinforced & Explosive barrels');
+
+  const stadium = resolveMapLayout(6, 'ffa');
+  assert.ok(hasTile(stadium, TILE.BUMPER) && hasTile(stadium, TILE.EXPLOSIVE), 'Quidditch Stadium has Bumpers & Explosive barrels');
+  assert.ok(hasTile(stadium, TILE.CONV_R), 'Quidditch Stadium has Conveyor tracks');
+
+  const maze = resolveMapLayout(7, 'ffa');
+  assert.ok(hasTile(maze, TILE.MAGIC_WALL) && hasTile(maze, TILE.REINFORCED) && hasTile(maze, TILE.EXPLOSIVE), 'Triwizard Maze has Magic, Reinforced & Explosive tiles');
+  assert.ok(maze.flooA.length >= 2 && maze.flooB.length >= 2, 'Triwizard Maze has Floo A & B teleport portals');
+
+  // Verify buildSuddenDeathSpiral(31, 25) covers all 775 tiles uniquely inward to the center strip (y=12)
+  const spiral = buildSuddenDeathSpiral(MEGA_GRID_W, MEGA_GRID_H);
+  assert.equal(spiral.length, MEGA_GRID_W * MEGA_GRID_H);
+  assert.deepEqual(spiral[0], { x: 0, y: 0 });
+  assert.deepEqual(spiral[spiral.length - 1], { x: 18, y: 12 });
+  assert.ok(spiral.slice(-7).some((p) => p.x === 15 && p.y === 12), 'Exact arena center (15,12) sits in the final inner Sudden Death strip');
+  assert.equal(new Set(spiral.map((p) => `${p.x},${p.y}`)).size, MEGA_GRID_W * MEGA_GRID_H);
+});
+
+test('All 5 tactical wall mechanics: Reinforced 2HP+100% drop, Explosive chain, Ice Wall->Floor boost, Magic Wall pierce, Bumper 180 bounce', () => {
+  // Helper: clear a wide test strip on rows y=1..5 in a 15x13 room, keeping one idle opponent alive so match stays playing
+  const makeLab = (seed = 42) => {
+    const room = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed });
+    Engine.addLobbyPlayer(room, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.addLobbyPlayer(room, { id: 'p2', name: 'Draco', charId: 'draco' });
+    Engine.startMatch(room, { mode: 'ffa', mapIndex: 0 });
+    room.status = 'playing';
+    for (const q of room.players) {
+      if (q.id !== 'p1' && q.id !== 'p2') q.status = 'dead';
+    }
+    for (let y = 1; y <= 5; y++) {
+      for (let x = 1; x <= 13; x++) {
+        room.grid[y * room.gridW + x] = TILE.EMPTY;
+      }
+    }
+    const p1 = room.players.find((q) => q.id === 'p1');
+    const p2 = room.players.find((q) => q.id === 'p2');
+    p1.x = 1.5; p1.y = 5.5; p1.invulnTimer = 30;
+    p2.x = 14.5; p2.y = 12.5; p2.invulnTimer = 30;
+    return { room, p1, p2 };
+  };
+
+  // 1. REINFORCED (2 HP): Hit 1 -> REINFORCED_CRACKED + wall_crack + stops blast; Hit 2 -> EMPTY + 100% item drop!
+  {
+    const { room } = makeLab(101);
+    room.grid[2 * room.gridW + 5] = TILE.REINFORCED;
+    room.grid[2 * room.gridW + 6] = TILE.SOFT; // Behind reinforced wall — must survive hit 1!
+    room.bombs.push({ id: 1, ownerId: 'p1', team: 0, x: 4.5, y: 2.5, vx: 0, vy: 0, power: 4, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    room.events = [];
+    Engine.tick(room, Engine.DT);
+    assert.equal(room.grid[2 * room.gridW + 5], TILE.REINFORCED_CRACKED, '1st blast cracks REINFORCED -> REINFORCED_CRACKED');
+    assert.equal(room.grid[2 * room.gridW + 6], TILE.SOFT, 'REINFORCED blocks splash from passing through');
+    assert.ok(room.events.some((e) => e.type === 'wall_crack' && e.kind === 'wall_crack'), 'wall_crack event emitted');
+    assert.equal(room.items.length, 0, 'No item dropped on 1st hit');
+
+    // 2nd hit breaks REINFORCED_CRACKED -> EMPTY + 100% item drop!
+    room.splashes = [];
+    room.events = [];
+    room.bombs.push({ id: 2, ownerId: 'p1', team: 0, x: 4.5, y: 2.5, vx: 0, vy: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(room, Engine.DT);
+    assert.equal(room.grid[2 * room.gridW + 5], TILE.EMPTY, '2nd blast breaks REINFORCED_CRACKED -> EMPTY');
+    assert.ok(room.events.some((e) => e.kind === 'block_break' && e.type === 'break_block'), 'break_block/block_break event emitted');
+    assert.equal(room.items.filter((it) => Math.floor(it.x) === 5 && Math.floor(it.y) === 2).length, 1, 'REINFORCED guarantees 100% item drop');
+  }
+
+  // 2. EXPLOSIVE: Chain cross-explosion range 3 + infinite-loop safety on adjacent barrels
+  {
+    const { room } = makeLab(102);
+    room.grid[2 * room.gridW + 4] = TILE.EXPLOSIVE;
+    room.grid[2 * room.gridW + 7] = TILE.EXPLOSIVE; // 3 tiles east of barrel 1
+    room.grid[3 * room.gridW + 4] = TILE.EXPLOSIVE; // Adjacent south of barrel 1 (tests loop safety!)
+    room.grid[2 * room.gridW + 10] = TILE.SOFT;     // 3 tiles east of barrel 2 — destroyed by chain!
+    room.events = [];
+    room.bombs.push({ id: 10, ownerId: 'p1', team: 0, x: 3.5, y: 2.5, vx: 0, vy: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(room, Engine.DT);
+    assert.equal(room.grid[2 * room.gridW + 4], TILE.EMPTY, 'Barrel 1 exploded');
+    assert.equal(room.grid[2 * room.gridW + 7], TILE.EMPTY, 'Barrel 2 chain-exploded 3 tiles away');
+    assert.equal(room.grid[3 * room.gridW + 4], TILE.EMPTY, 'Adjacent Barrel 3 chain-exploded without infinite loop');
+    assert.equal(room.grid[2 * room.gridW + 10], TILE.EMPTY, 'Target SOFT block 3 tiles past Barrel 2 destroyed by chain');
+    const barrelEvents = room.events.filter((e) => e.type === 'barrel_boom');
+    assert.equal(barrelEvents.length, 3, 'All 3 explosive barrels emitted barrel_boom');
+  }
+
+  // 3. ICE_WALL -> ICE_FLOOR + Player +24% speed boost & Sliding Bomb +30% speed boost
+  {
+    const { room, p1 } = makeLab(103);
+    room.grid[2 * room.gridW + 5] = TILE.ICE_WALL;
+    room.events = [];
+    room.bombs.push({ id: 20, ownerId: 'p1', team: 0, x: 4.5, y: 2.5, vx: 0, vy: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(room, Engine.DT);
+    assert.equal(room.grid[2 * room.gridW + 5], TILE.ICE_FLOOR, 'ICE_WALL melted into ICE_FLOOR');
+    assert.ok(room.events.some((e) => e.type === 'ice_melt'), 'ice_melt event emitted');
+
+    // Measure player speed on EMPTY vs ICE_FLOOR
+    room.splashes = [];
+    p1.x = 2.5; p1.y = 3.5;
+    Engine.setPlayerInput(room, 'p1', { right: true });
+    for (let i = 0; i < 15; i++) Engine.tick(room, Engine.DT);
+    const normalDist = p1.x - 2.5;
+
+    for (let x = 2; x <= 10; x++) room.grid[3 * room.gridW + x] = TILE.ICE_FLOOR;
+    p1.x = 2.5; p1.y = 3.5;
+    for (let i = 0; i < 15; i++) Engine.tick(room, Engine.DT);
+    const iceDist = p1.x - 2.5;
+    const playerRatio = iceDist / normalDist;
+    assert.ok(playerRatio > 1.21 && playerRatio < 1.27, `Player on ICE_FLOOR moves ~24% faster (ratio=${playerRatio.toFixed(3)})`);
+
+    // Measure sliding bomb speed on EMPTY vs ICE_FLOOR
+    Engine.setPlayerInput(room, 'p1', {});
+    p1.x = 1.5; p1.y = 5.5;
+    const bNorm = { id: 21, ownerId: 'p1', team: 0, x: 2.5, y: 4.5, vx: 9.5, vy: 0, power: 2, fuse: 5, passIds: new Set(), isBossBomb: false };
+    const bIce = { id: 22, ownerId: 'p1', team: 0, x: 2.5, y: 3.5, vx: 9.5, vy: 0, power: 2, fuse: 5, passIds: new Set(), isBossBomb: false };
+    room.bombs.push(bNorm, bIce);
+    for (let i = 0; i < 10; i++) Engine.tick(room, Engine.DT);
+    const bombRatio = (bIce.x - 2.5) / (bNorm.x - 2.5);
+    assert.ok(bombRatio > 1.27 && bombRatio < 1.33, `Sliding bomb on ICE_FLOOR moves ~30% faster (ratio=${bombRatio.toFixed(3)})`);
+  }
+
+  // 4. MAGIC_WALL: Blocks wizard & sliding bomb, but lets water splash PASS STRAIGHT THROUGH!
+  {
+    const { room, p1 } = makeLab(104);
+    room.grid[2 * room.gridW + 5] = TILE.MAGIC_WALL;
+    room.grid[2 * room.gridW + 6] = TILE.SOFT; // Behind magic wall — SHOULD be destroyed!
+
+    // Wizard cannot walk through MAGIC_WALL
+    p1.x = 4.5; p1.y = 2.5;
+    Engine.setPlayerInput(room, 'p1', { right: true });
+    for (let i = 0; i < 15; i++) Engine.tick(room, Engine.DT);
+    assert.ok(p1.x < 5.0, `MAGIC_WALL blocked wizard (x=${p1.x.toFixed(2)})`);
+    Engine.setPlayerInput(room, 'p1', {});
+    p1.x = 1.5; p1.y = 5.5;
+
+    // Bomb blast passes straight through MAGIC_WALL and breaks SOFT behind it!
+    room.events = [];
+    room.bombs.push({ id: 30, ownerId: 'p1', team: 0, x: 4.5, y: 2.5, vx: 0, vy: 0, power: 3, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(room, Engine.DT);
+    assert.equal(room.grid[2 * room.gridW + 5], TILE.MAGIC_WALL, 'MAGIC_WALL stays intact');
+    assert.equal(room.grid[2 * room.gridW + 6], TILE.EMPTY, 'Water splash pierced MAGIC_WALL and destroyed SOFT behind it');
+    assert.ok(room.events.some((e) => e.type === 'magic_pass'), 'magic_pass event emitted');
+  }
+
+  // 5. BUMPER: Immortal, blocks splash, bounces sliding bomb & dart 180 degrees up to 4 times!
+  {
+    const { room, p1 } = makeLab(105);
+    room.grid[2 * room.gridW + 2] = TILE.BUMPER;
+    room.grid[2 * room.gridW + 5] = TILE.BUMPER;
+    room.grid[2 * room.gridW + 6] = TILE.SOFT; // Behind bumper — must survive splash!
+
+    // Splash stops at bumper and bumper survives
+    room.bombs.push({ id: 40, ownerId: 'p1', team: 0, x: 4.5, y: 2.5, vx: 0, vy: 0, power: 3, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(room, Engine.DT);
+    assert.equal(room.grid[2 * room.gridW + 5], TILE.BUMPER, 'BUMPER is indestructible');
+    assert.equal(room.grid[2 * room.gridW + 6], TILE.SOFT, 'BUMPER stops water splash');
+
+    // Sliding bomb bounces 180° back and forth between bumpers (2,2) and (5,2) max 4 times then stops!
+    room.splashes = [];
+    room.events = [];
+    const pingBomb = { id: 41, ownerId: 'p1', team: 0, x: 3.5, y: 2.5, vx: 9.5, vy: 0, bounces: 0, power: 2, fuse: 10, passIds: new Set(), isBossBomb: false };
+    room.bombs.push(pingBomb);
+    for (let i = 0; i < 120; i++) Engine.tick(room, Engine.DT);
+    assert.equal(pingBomb.bounces, 4, 'Sliding bomb bounced exactly 4 times off BUMPER');
+    assert.equal(pingBomb.vx, 0, 'Sliding bomb stopped cleanly after 4th bounce');
+    const bombBounces = room.events.filter((e) => e.type === 'bumper_bounce' && e.entity === 'bomb');
+    assert.equal(bombBounces.length, 4, '4 bumper_bounce events emitted for bomb');
+
+    // Magic Dart bounces 180° off BUMPER max 4 times then disappears on 5th hit!
+    room.bombs = [];
+    room.events = [];
+    p1.x = 3.5; p1.y = 2.5; p1.dir = 'right'; p1.darts = 1; p1.dartCooldown = 0; p1.prevDartPressed = false;
+    Engine.setPlayerInput(room, 'p1', { dart: true });
+    Engine.tick(room, Engine.DT);
+    Engine.setPlayerInput(room, 'p1', {});
+    p1.x = 1.5; p1.y = 5.5;
+    for (let i = 0; i < 90; i++) Engine.tick(room, Engine.DT);
+    assert.equal(room.darts.length, 0, 'Dart removed cleanly after exceeding 4 bumper bounces');
+    const dartBounces = room.events.filter((e) => e.type === 'bumper_bounce' && e.entity === 'dart');
+    assert.equal(dartBounces.length, 4, '4 bumper_bounce events emitted for dart');
+  }
+});
+
+test('Battle Royale 20-player simulation (31x25), 10v10 Mega Team, Sudden Death 3-drop waves & < 0.6ms/tick performance', () => {
+  // 1. 20-player Royale on Hogsmeade (Map 4)
+  const royale = Engine.createBoomRoom({ mode: 'royale', mapIndex: 4, seed: 2026 });
+  Engine.addLobbyPlayer(royale, { id: 'human_1', name: 'Harry', charId: 'harry' });
+  Engine.startMatch(royale, { mode: 'royale', mapIndex: 4 });
+  assert.equal(royale.gridW, 31);
+  assert.equal(royale.gridH, 25);
+  assert.equal(royale.isMega, true);
+  assert.equal(royale.players.length, 20, 'Royale fills exactly 20 wizards');
+  assert.equal(royale.timeLeft, 180, 'Royale round duration is 180s');
+
+  const initSnap = Engine.getSnapshot(royale, false);
+  assert.equal(initSnap.gridW, 31);
+  assert.equal(initSnap.gridH, 25);
+  assert.equal(initSnap.isMega, true);
+  assert.equal(initSnap.maxPlayers, 20);
+  assert.equal(initSnap.totalPlayers, 20);
+  assert.equal(initSnap.aliveCount, 20);
+
+  // Switch straight into active 20P gameplay and benchmark 600 ticks (10 seconds of intense 20-player combat)
+  royale.status = 'playing';
+  // Warm up JIT for 60 ticks before measuring steady-state tick time
+  for (let i = 0; i < 60; i++) Engine.tick(royale, Engine.DT);
+  const benchTicks = 600;
+  const t0 = performance.now();
+  for (let i = 0; i < benchTicks && royale.status === 'playing'; i++) {
+    Engine.tick(royale, Engine.DT);
+  }
+  const elapsedMs = performance.now() - t0;
+  const avgMsPerTick = elapsedMs / benchTicks;
+  assert.ok(avgMsPerTick < 0.6, `20-player Royale 31x25 tick performance ${avgMsPerTick.toFixed(3)}ms/tick (< 0.6ms budget)`);
+
+  // Verify Sudden Death on 31x25 starts at <= 60s and drops 3 blocks per wave
+  const sdRoom = Engine.createBoomRoom({ mode: 'royale', mapIndex: 0, seed: 77 });
+  Engine.startMatch(sdRoom, { mode: 'royale', mapIndex: 0 });
+  sdRoom.status = 'playing';
+  sdRoom.timeLeft = 60;
+  sdRoom.suddenTimer = 0;
+  Engine.tick(sdRoom, Engine.DT);
+  assert.equal(sdRoom.fallingBlocks.length, 3, 'Mega 31x25 Sudden Death queues 3 blocks per wave at <= 60s');
+  assert.equal(Engine.getSnapshot(sdRoom, false).suddenDeath, true);
+
+  // Finish the full 20-player Royale match cleanly!
+  let safetyTicks = 0;
+  while (sdRoom.status !== 'finished' && safetyTicks < 60 * 190) {
+    Engine.tick(sdRoom, Engine.DT);
+    safetyTicks++;
+  }
+  assert.equal(sdRoom.status, 'finished', '20-player Royale match finishes cleanly');
+  assert.ok(sdRoom.winnerText.length > 0);
+
+  // 2. 10v10 Team mode on Mega Map 7 (Triwizard Maze)
+  const megaTeam = Engine.createBoomRoom({ mode: 'team', mapIndex: 7, seed: 99 });
+  Engine.startMatch(megaTeam, { mode: 'team', mapIndex: 7 });
+  assert.equal(megaTeam.players.length, 20, 'Mega Team mode fills 20 players (10v10)');
+  assert.equal(megaTeam.players.filter((p) => p.team === 0).length, 10, 'Team 0 has 10 players');
+  assert.equal(megaTeam.players.filter((p) => p.team === 1).length, 10, 'Team 1 has 10 players');
+});
+
+test('Online Server supports 20-player Royale rooms, Mega map 20P capacity & dynamic settings switching', async () => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  const post = async (urlPath, body) => {
+    const res = await fetch(base + urlPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return { status: res.status, data: await res.json() };
+  };
+
+  try {
+    // /api/boom/maps exposes all 8 maps
+    const mapsRes = await (await fetch(base + '/api/boom/maps')).json();
+    assert.equal(mapsRes.length, 8, '/api/boom/maps returns all 8 Hogwarts maps');
+    assert.equal(mapsRes[4].isMega, true);
+    assert.equal(mapsRes[4].maxPlayers, 20);
+
+    // 1. Create a 20-player Royale room
+    const created = await post('/api/boom/create', { name: 'RoyaleHost', charId: 'harry', mode: 'royale', mapIndex: 4 });
+    assert.equal(created.status, 200);
+    assert.equal(created.data.mode, 'royale');
+    assert.equal(created.data.maxPlayers, 20);
+    assert.equal(created.data.snapshot.maxPlayers, 20);
+    assert.equal(created.data.snapshot.gridW, 31);
+    assert.equal(created.data.snapshot.gridH, 25);
+    assert.equal(created.data.snapshot.isMega, true);
+
+    const openRooms = await (await fetch(base + '/api/boom/rooms')).json();
+    const listed = openRooms.find((r) => r.code === created.data.code);
+    assert.ok(listed && listed.maxPlayers === 20 && listed.mode === 'royale', 'Royale room listed with maxPlayers === 20');
+
+    // Join 5 more human players (total 6 humans > classic 4-player cap!)
+    const guests = [];
+    for (let i = 2; i <= 6; i++) {
+      const joined = await post('/api/boom/join', { code: created.data.code, name: `Wizard${i}` });
+      assert.equal(joined.status, 200, `Human #${i} joined 20P Royale room`);
+      assert.equal(joined.data.maxPlayers, 20);
+      guests.push(joined.data);
+    }
+
+    const started = await post('/api/boom/start', { code: created.data.code, id: created.data.id, token: created.data.token });
+    assert.equal(started.status, 200);
+    assert.equal(started.data.snapshot.totalPlayers, 20, 'Royale match spawned 6 humans + 14 bots = 20 players');
+    assert.equal(started.data.snapshot.players.filter((p) => !p.isBot).length, 6, 'All 6 human players spawned');
+
+    // Clean up Royale room
+    for (const g of guests) {
+      await post('/api/boom/leave', { code: created.data.code, id: g.id, token: g.token });
+    }
+    await post('/api/boom/leave', { code: created.data.code, id: created.data.id, token: created.data.token });
+    assert.equal(boomRooms.has(created.data.code), false);
+
+    // 2. Classic room can toggle to Royale / Mega map via /api/boom/settings and back to 4P classic cap
+    const classic = await post('/api/boom/create', { name: 'ClassicHost', charId: 'ron', mode: 'ffa', mapIndex: 0 });
+    assert.equal(classic.data.maxPlayers, 4);
+    const toRoyale = await post('/api/boom/settings', {
+      code: classic.data.code, id: classic.data.id, token: classic.data.token, mode: 'royale', mapIndex: 1
+    });
+    assert.equal(toRoyale.status, 200);
+    assert.equal(toRoyale.data.maxPlayers, 20);
+    assert.equal(boomRooms.get(classic.data.code).gridW, 31);
+
+    // Switch back to classic 4P map and verify 5th join is rejected with 409
+    await post('/api/boom/settings', {
+      code: classic.data.code, id: classic.data.id, token: classic.data.token, mode: 'ffa', mapIndex: 0
+    });
+    const cGuests = [];
+    for (let i = 2; i <= 4; i++) {
+      const j = await post('/api/boom/join', { code: classic.data.code, name: `Classic${i}` });
+      assert.equal(j.status, 200);
+      cGuests.push(j.data);
+    }
+    const fifth = await post('/api/boom/join', { code: classic.data.code, name: 'Classic5' });
+    assert.equal(fifth.status, 409, '5th player rejected on classic 4-player room');
+
+    for (const g of cGuests) {
+      await post('/api/boom/leave', { code: classic.data.code, id: g.id, token: g.token });
+    }
+    await post('/api/boom/leave', { code: classic.data.code, id: classic.data.id, token: classic.data.token });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Regression P0: Floo refuses SUDDEN/solid destination & grants passIds on bomb at destination; Dungeon Classic Floo B unobstructed', () => {
+  // 1. Dungeon Classic Floo B (1,6) & (13,6) have unobstructed EMPTY tiles directly below (1,7)/(13,7) and above (1,5)/(13,5)
+  const dungeon = MAPS[2];
+  assert.equal(dungeon.baseGrid[6 * GRID_W + 1], TILE.FLOO_B);
+  assert.equal(dungeon.baseGrid[6 * GRID_W + 13], TILE.FLOO_B);
+  assert.equal(dungeon.baseGrid[7 * GRID_W + 1], TILE.EMPTY, 'Tile (1,7) below Floo B is EMPTY (no pillar overhang)');
+  assert.equal(dungeon.baseGrid[7 * GRID_W + 13], TILE.EMPTY, 'Tile (13,7) below Floo B is EMPTY (no pillar overhang)');
+  assert.equal(dungeon.baseGrid[5 * GRID_W + 1], TILE.EMPTY, 'Tile (1,5) above Floo B is symmetrically EMPTY');
+  assert.equal(dungeon.baseGrid[5 * GRID_W + 13], TILE.EMPTY, 'Tile (13,5) above Floo B is symmetrically EMPTY');
+
+  // 2. Floo must NOT teleport into a destination overwritten by TILE.SUDDEN
+  const room = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 2, seed: 301 });
+  Engine.addLobbyPlayer(room, { id: 'p1', name: 'Harry', charId: 'harry' });
+  Engine.addLobbyPlayer(room, { id: 'p2', name: 'Draco', charId: 'draco' });
+  Engine.startMatch(room, { mode: 'ffa', mapIndex: 2 });
+  room.status = 'playing';
+  for (const q of room.players) {
+    if (q.id !== 'p1' && q.id !== 'p2') q.status = 'dead';
+  }
+  const p1 = room.players.find((q) => q.id === 'p1');
+  const f0 = room.flooA[0]; // (7, 0)
+  const f1 = room.flooA[1]; // (7, 12)
+  room.grid[f0.y * room.gridW + f0.x] = TILE.SUDDEN;
+  p1.x = f1.x + 0.5;
+  p1.y = f1.y + 0.5;
+  p1.flooCooldown = 0;
+  Engine.tick(room, Engine.DT);
+  assert.equal(Math.floor(p1.x), f1.x, 'Wizard did not teleport into TILE.SUDDEN X');
+  assert.equal(Math.floor(p1.y), f1.y, 'Wizard did not teleport into TILE.SUDDEN Y');
+
+  // 3. Floo onto a destination with a waiting bomb grants passIds so wizard can walk off immediately!
+  room.grid[f0.y * room.gridW + f0.x] = TILE.FLOO_A;
+  room.grid[f0.y * room.gridW + (f0.x + 1)] = TILE.EMPTY;
+  const destBomb = {
+    id: 777, ownerId: 'p2', team: 1, x: f0.x + 0.5, y: f0.y + 0.5,
+    vx: 0, vy: 0, bounces: 0, power: 2, fuse: 5, passIds: new Set(), isBossBomb: false
+  };
+  room.bombs.push(destBomb);
+  p1.x = f1.x + 0.5;
+  p1.y = f1.y + 0.5;
+  p1.flooCooldown = 0;
+  Engine.tick(room, Engine.DT);
+  assert.equal(Math.floor(p1.x), f0.x);
+  assert.equal(Math.floor(p1.y), f0.y);
+  assert.equal(destBomb.passIds.has(p1.id), true, 'Floo teleport granted passIds for bomb at destination');
+  const startX = p1.x;
+  Engine.setPlayerInput(room, 'p1', { right: true });
+  for (let i = 0; i < 12; i++) Engine.tick(room, Engine.DT);
+  assert.ok(p1.x > startX + 0.5, `Wizard walked cleanly off destination bomb (x=${p1.x.toFixed(2)})`);
+});
+
+test('Regression P0 & P1 (Bot AI): no dist===0 item ping-pong loop & hasSafeEscapeAfterPlacing accounts for 3-tile EXPLOSIVE chains', () => {
+  // 1. Off-center bot on an item tile (dist===0, > 0.58 radius) picks up item cleanly without ping-ponging
+  const rItem = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 401 });
+  Engine.startMatch(rItem, { mode: 'ffa', mapIndex: 0 });
+  rItem.status = 'playing';
+  for (let i = 2; i < rItem.players.length; i++) rItem.players[i].status = 'dead';
+  for (let y = 2; y <= 4; y++) {
+    for (let x = 0; x <= 3; x++) rItem.grid[y * rItem.gridW + x] = TILE.EMPTY;
+  }
+  const bot = rItem.players[0];
+  const opp = rItem.players[1];
+  opp.x = 14.5; opp.y = 12.5;
+  bot.x = 0.9885;
+  bot.y = 3.0304;
+  rItem.items.push({ id: 901, kind: 'speed', x: 0.5, y: 3.5, grace: 0 });
+  for (let i = 0; i < 20; i++) Engine.tick(rItem, Engine.DT);
+  assert.equal(rItem.items.some((it) => it.id === 901), false, 'Bot centered on tile and picked up item without ping-ponging');
+
+  // 2. Boss Raid on Hogsmeade (seed 9004) & Triwizard Maze (seed 9007): bots do NOT get stuck at 0/12 Boss damage
+  for (const [mapIdx, seed] of [[4, 9004], [7, 9007]]) {
+    const rb = Engine.createBoomRoom({ mode: 'boss', mapIndex: mapIdx, seed });
+    Engine.startMatch(rb, { mode: 'boss', mapIndex: mapIdx });
+    rb.status = 'playing';
+    for (let i = 0; i < 60 * 60 && rb.status === 'playing'; i++) {
+      Engine.tick(rb, Engine.DT);
+    }
+    assert.ok(rb.boss.hp < rb.boss.maxHp, `Boss Raid map ${mapIdx} seed ${seed} bots actively damaged Boss (hp=${rb.boss.hp}/${rb.boss.maxHp})`);
+  }
+
+  // 3. L-pocket next to an EXPLOSIVE barrel: bot must NOT place a suicidal bomb whose barrel chain covers the only escape!
+  const rTrap = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 402 });
+  Engine.startMatch(rTrap, { mode: 'ffa', mapIndex: 0 });
+  rTrap.status = 'playing';
+  for (let i = 2; i < rTrap.players.length; i++) rTrap.players[i].status = 'dead';
+  rTrap.grid.fill(TILE.SOLID);
+  // Carve tight L-pocket: (3,3) bot, (3,4) and (4,4) escape tiles, (4,3) EXPLOSIVE barrel whose 3-tile blast reaches (4,4)!
+  rTrap.grid[3 * rTrap.gridW + 3] = TILE.EMPTY;
+  rTrap.grid[4 * rTrap.gridW + 3] = TILE.EMPTY;
+  rTrap.grid[4 * rTrap.gridW + 4] = TILE.EMPTY;
+  rTrap.grid[3 * rTrap.gridW + 4] = TILE.EXPLOSIVE;
+  rTrap.grid[12 * rTrap.gridW + 14] = TILE.EMPTY;
+  const b0 = rTrap.players[0];
+  const b1 = rTrap.players[1];
+  b0.x = 3.5; b0.y = 3.5; b0.power = 2;
+  b1.x = 14.5; b1.y = 12.5;
+  for (let i = 0; i < 30; i++) Engine.tick(rTrap, Engine.DT);
+  assert.equal(rTrap.bombs.filter((b) => b.ownerId === b0.id).length, 0, 'Bot refused suicidal bomb next to EXPLOSIVE barrel');
+  assert.equal(b0.status, 'alive', 'Bot stayed alive without blowing itself up');
+});
+
+test('Regression P1: MAGIC_WALL dart pass, Boss 5x5 clears SOLID, Conveyor passive push & bomb corners, trappedBy KO credit, REINFORCED 1HP/tick', () => {
+  // 1. MAGIC_WALL allows Magic Dart [Q] through + emits magic_pass and pops enemy behind it!
+  {
+    const room = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 501 });
+    Engine.addLobbyPlayer(room, { id: 'p1', name: 'Luna', charId: 'luna' });
+    Engine.addLobbyPlayer(room, { id: 'p2', name: 'Draco', charId: 'draco' });
+    Engine.startMatch(room, { mode: 'ffa', mapIndex: 0 });
+    room.status = 'playing';
+    for (const q of room.players) { if (q.id !== 'p1' && q.id !== 'p2') q.status = 'dead'; }
+    for (let x = 2; x <= 9; x++) room.grid[5 * room.gridW + x] = TILE.EMPTY;
+    room.grid[5 * room.gridW + 5] = TILE.MAGIC_WALL;
+
+    const p1 = room.players.find((q) => q.id === 'p1');
+    const p2 = room.players.find((q) => q.id === 'p2');
+    p1.x = 3.5; p1.y = 5.5; p1.dir = 'right'; p1.darts = 1; p1.dartCooldown = 0;
+    p2.x = 7.5; p2.y = 5.5; p2.status = 'trapped'; p2.trapTimer = 4.5;
+    room.events = [];
+    Engine.setPlayerInput(room, 'p1', { dart: true });
+    Engine.tick(room, Engine.DT);
+    Engine.setPlayerInput(room, 'p1', {});
+    for (let i = 0; i < 40; i++) Engine.tick(room, Engine.DT);
+    assert.equal(room.grid[5 * room.gridW + 5], TILE.MAGIC_WALL, 'MAGIC_WALL stays intact after dart pass');
+    assert.equal(p2.status, 'dead', 'Magic Dart pierced MAGIC_WALL and popped trapped enemy');
+    assert.equal(p1.kills, 1, 'Magic Dart kill credited to shooter');
+    const magicPassEvs = room.events.filter((e) => e.kind === 'magic_pass' && e.entity === 'dart');
+    assert.equal(magicPassEvs.length, 1, 'Dart emitted exactly 1 magic_pass event crossing MAGIC_WALL');
+  }
+
+  // 2. Boss Raid clears TILE.SOLID inside 5x5 around bossSpawn across ALL 8 maps (Classic & Mega), preserving outer border!
+  for (let mapIdx = 0; mapIdx < MAPS.length; mapIdx++) {
+    const rb = Engine.createBoomRoom({ mode: 'boss', mapIndex: mapIdx, seed: 510 + mapIdx });
+    Engine.startMatch(rb, { mode: 'boss', mapIndex: mapIdx });
+    const bs = rb.bossSpawn;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const tx = bs.x + dx;
+        const ty = bs.y + dy;
+        if (tx > 0 && tx < rb.gridW - 1 && ty > 0 && ty < rb.gridH - 1) {
+          assert.equal(rb.grid[ty * rb.gridW + tx], TILE.EMPTY, `Boss map ${mapIdx} cleared (${tx},${ty}) inside 5x5`);
+        }
+      }
+    }
+    assert.equal(Engine.getRoomMaxPlayers(rb), 4, `Boss map ${mapIdx} always enforces maxPlayers === 4`);
+    assert.equal(rb.players.length, 4, `Boss map ${mapIdx} spawns exactly 4 wizards`);
+  }
+
+  // 3. Conveyor passive push preserves dir/moving/walkPhase & never auto-kicks bombs; sliding bombs turn all 4 corners cleanly!
+  {
+    const rConv = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 1, seed: 520 });
+    Engine.addLobbyPlayer(rConv, { id: 'h', name: 'Hagrid', charId: 'hagrid' });
+    Engine.addLobbyPlayer(rConv, { id: 'd', name: 'Draco', charId: 'draco' });
+    Engine.startMatch(rConv, { mode: 'ffa', mapIndex: 1 });
+    rConv.status = 'playing';
+    for (const q of rConv.players) { if (q.id !== 'h' && q.id !== 'd') q.status = 'dead'; }
+    const hagrid = rConv.players.find((q) => q.id === 'h');
+    const draco = rConv.players.find((q) => q.id === 'd');
+    draco.x = 14.5; draco.y = 12.5;
+
+    // 3a. Walking LEFT on CONV_R moves left AND keeps dir === 'left'
+    hagrid.x = 6.5; hagrid.y = 2.5; hagrid.dir = 'left';
+    Engine.setPlayerInput(rConv, 'h', { left: true });
+    const xBefore = hagrid.x;
+    Engine.tick(rConv, Engine.DT);
+    assert.ok(hagrid.x < xBefore, 'Walking left against CONV_R moves left');
+    assert.equal(hagrid.dir, 'left', 'CONV_R did NOT overwrite p.dir to right');
+
+    // 3b. Standing still on CONV_R: moving===false, walkPhase unchanged, dir unchanged, NO auto-kick of ahead bomb!
+    Engine.setPlayerInput(rConv, 'h', {});
+    hagrid.x = 5.6; hagrid.y = 2.5; hagrid.dir = 'up'; hagrid.walkPhase = 0; hagrid.moving = false;
+    // Place a stationary bomb right on non-conveyor tile (7,2) or blocked on conveyor
+    rConv.grid[2 * rConv.gridW + 7] = TILE.EMPTY;
+    const stillBomb = { id: 601, ownerId: 'd', team: 1, x: 7.5, y: 2.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 10, passIds: new Set(), isBossBomb: false };
+    rConv.bombs.push(stillBomb);
+    for (let i = 0; i < 45; i++) Engine.tick(rConv, Engine.DT);
+    assert.equal(hagrid.moving, false, 'Passive conveyor ride does not set moving=true');
+    assert.equal(hagrid.walkPhase, 0, 'Passive conveyor ride does not advance walkPhase');
+    assert.equal(hagrid.dir, 'up', 'Passive conveyor ride preserves facing dir');
+    assert.equal(stillBomb.vx, 0, 'Standing Hagrid on conveyor does NOT auto-kick bomb');
+
+    // 3c. Sliding bomb stays on Diagon Classic conveyor loop around ALL 4 corners even with all soft blocks removed!
+    rConv.grid[2 * rConv.gridW + 7] = TILE.CONV_R;
+    rConv.bombs = [];
+    hagrid.x = 0.5; hagrid.y = 0.5;
+    for (let i = 0; i < rConv.grid.length; i++) {
+      if (rConv.grid[i] === TILE.SOFT || rConv.grid[i] === TILE.SOFT_ALT) rConv.grid[i] = TILE.EMPTY;
+    }
+    const loopBomb = { id: 602, ownerId: 'h', team: 0, x: 4.5, y: 2.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 30, passIds: new Set(), isBossBomb: false };
+    rConv.bombs.push(loopBomb);
+    const convTiles = new Set([TILE.CONV_R, TILE.CONV_L, TILE.CONV_U, TILE.CONV_D]);
+    const cornersVisited = new Set();
+    for (let i = 0; i < 60 * 10; i++) {
+      Engine.tick(rConv, Engine.DT);
+      const bx = Math.floor(loopBomb.x);
+      const by = Math.floor(loopBomb.y);
+      const t = rConv.grid[by * rConv.gridW + bx];
+      assert.ok(convTiles.has(t), `Looping bomb stayed on conveyor tile at (${loopBomb.x.toFixed(2)}, ${loopBomb.y.toFixed(2)})`);
+      if ((bx === 12 && by === 2) || (bx === 12 && by === 10) || (bx === 2 && by === 10) || (bx === 2 && by === 2)) {
+        cornersVisited.add(`${bx},${by}`);
+      }
+    }
+    assert.equal(cornersVisited.size, 4, 'Sliding bomb smoothly turned all 4 conveyor corners on Diagon Classic');
+
+    // 3d. Sliding bombs stay strictly on Mega conveyor loops (Diagon Outer/Inner & Stadium Outer) around corners!
+    for (const [mapIdx, startX, startY] of [[1, 10, 4], [1, 15, 10], [6, 10, 4]]) {
+      const rm = Engine.createBoomRoom({ mode: 'royale', mapIndex: mapIdx, seed: 525 + mapIdx });
+      Engine.startMatch(rm, { mode: 'royale', mapIndex: mapIdx });
+      rm.status = 'playing';
+      for (const q of rm.players) {
+        if (q.slot > 1) q.status = 'dead';
+        else { q.x = q.slot === 0 ? 1.5 : 29.5; q.y = q.slot === 0 ? 1.5 : 23.5; q.isBot = false; }
+      }
+      for (let i = 0; i < rm.grid.length; i++) {
+        if (rm.grid[i] === TILE.SOFT || rm.grid[i] === TILE.SOFT_ALT || rm.grid[i] === TILE.EXPLOSIVE) rm.grid[i] = TILE.EMPTY;
+      }
+      const mb = { id: 610, ownerId: rm.players[0].id, team: 0, x: startX + 0.5, y: startY + 0.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 40, passIds: new Set(), isBossBomb: false };
+      rm.bombs.push(mb);
+      for (let i = 0; i < 60 * 12; i++) {
+        Engine.tick(rm, Engine.DT);
+        const t = rm.grid[Math.floor(mb.y) * rm.gridW + Math.floor(mb.x)];
+        assert.ok(convTiles.has(t), `Mega map ${mapIdx} bomb stayed on conveyor loop at (${mb.x.toFixed(2)}, ${mb.y.toFixed(2)})`);
+      }
+    }
+  }
+
+  // 4. Suffocation KO credits trappedBy (including kills from EXPLOSIVE barrel chains) and ignores self-trap
+  {
+    const rKill = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 530 });
+    Engine.addLobbyPlayer(rKill, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.addLobbyPlayer(rKill, { id: 'p2', name: 'Draco', charId: 'draco' });
+    Engine.startMatch(rKill, { mode: 'ffa', mapIndex: 0 });
+    rKill.status = 'playing';
+    for (const q of rKill.players) { if (q.id !== 'p1' && q.id !== 'p2') q.status = 'dead'; }
+    for (let x = 2; x <= 8; x++) rKill.grid[3 * rKill.gridW + x] = TILE.EMPTY;
+    rKill.grid[3 * rKill.gridW + 5] = TILE.EXPLOSIVE;
+    const p1 = rKill.players.find((q) => q.id === 'p1');
+    const p2 = rKill.players.find((q) => q.id === 'p2');
+    p1.x = 0.5; p1.y = 0.5;
+    p2.x = 7.5; p2.y = 3.5; // 2 tiles east of barrel (5,3)
+    rKill.bombs.push({ id: 701, ownerId: 'p1', team: p1.team, x: 4.5, y: 3.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(rKill, Engine.DT);
+    assert.equal(p2.status, 'trapped', 'p1 explosive barrel chain trapped p2');
+    assert.equal(p2.trappedBy, 'p1', 'p2 recorded trappedBy === p1');
+    rKill.events = [];
+    p2.trapTimer = 0.01;
+    Engine.tick(rKill, Engine.DT);
+    assert.equal(p2.status, 'dead', 'p2 died of suffocation');
+    assert.equal(p1.kills, 1, 'p1 credited with 1 kill on suffocation KO');
+    const koEv = rKill.events.find((e) => e.kind === 'pop_ko' && e.victimId === 'p2');
+    assert.equal(koEv?.killerId, 'p1', 'pop_ko event carries killerId === p1');
+  }
+
+  // 5. REINFORCED wall takes max 1 HP per tick (survives 2 simultaneous blasts on the same tick!)
+  {
+    const rWall = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 540 });
+    Engine.addLobbyPlayer(rWall, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.addLobbyPlayer(rWall, { id: 'p2', name: 'Draco', charId: 'draco' });
+    Engine.startMatch(rWall, { mode: 'ffa', mapIndex: 0 });
+    rWall.status = 'playing';
+    for (const q of rWall.players) { if (q.id !== 'p1' && q.id !== 'p2') q.status = 'dead'; }
+    for (let y = 2; y <= 6; y++) for (let x = 2; x <= 8; x++) rWall.grid[y * rWall.gridW + x] = TILE.EMPTY;
+    rWall.grid[4 * rWall.gridW + 5] = TILE.REINFORCED;
+    // Two bombs detonating on the exact same tick from west (4,4) and east (6,4)
+    rWall.bombs.push(
+      { id: 801, ownerId: 'p1', team: 0, x: 4.5, y: 4.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false },
+      { id: 802, ownerId: 'p1', team: 0, x: 6.5, y: 4.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false }
+    );
+    Engine.tick(rWall, Engine.DT);
+    assert.equal(rWall.grid[4 * rWall.gridW + 5], TILE.REINFORCED_CRACKED, 'REINFORCED only took 1 HP from 2 simultaneous bombs on same tick');
+    // Second tick's blast finishes breaking REINFORCED_CRACKED -> EMPTY + 100% item drop
+    rWall.splashes = [];
+    rWall.bombs.push({ id: 803, ownerId: 'p1', team: 0, x: 4.5, y: 4.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(rWall, Engine.DT);
+    assert.equal(rWall.grid[4 * rWall.gridW + 5], TILE.EMPTY, 'REINFORCED_CRACKED broke cleanly on subsequent tick');
+    assert.equal(rWall.items.filter((it) => Math.floor(it.x) === 5 && Math.floor(it.y) === 4).length, 1, '100% item drop on break');
+
+    // Single bomb triggering 2 adjacent EXPLOSIVE barrels hitting 1 REINFORCED tile in the same tick -> still only 1 HP!
+    rWall.splashes = [];
+    rWall.items = [];
+    rWall.grid[4 * rWall.gridW + 5] = TILE.REINFORCED;
+    rWall.grid[4 * rWall.gridW + 4] = TILE.EXPLOSIVE; // west of (5,4)
+    rWall.grid[3 * rWall.gridW + 5] = TILE.EXPLOSIVE; // north of (5,4)
+    rWall.bombs.push({ id: 804, ownerId: 'p1', team: 0, x: 4.5, y: 3.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(rWall, Engine.DT);
+    assert.equal(rWall.grid[4 * rWall.gridW + 5], TILE.REINFORCED_CRACKED, 'Single bomb + 2 barrels only cracks REINFORCED once in same tick');
+  }
+});
+
+test('Regression P2 (Engine): Team balance when all choose same team, Bot Pass 2 name/sprite consistency, NaN mapIndex guard', () => {
+  // 1. 4 humans all choosing team 0 in team mode get balanced to 2v2 and match does NOT end on Tick 1
+  const rTeam = Engine.createBoomRoom({ mode: 'team', mapIndex: 0, seed: 601 });
+  for (let i = 1; i <= 4; i++) {
+    Engine.addLobbyPlayer(rTeam, { id: `h${i}`, name: `Player${i}`, charId: CHARACTERS[i - 1].id, team: 0 });
+  }
+  Engine.startMatch(rTeam, { mode: 'team', mapIndex: 0 });
+  assert.equal(rTeam.players.filter((p) => p.team === 0).length, 2, 'Auto-balanced Team 0 to 2 players');
+  assert.equal(rTeam.players.filter((p) => p.team === 1).length, 2, 'Auto-balanced Team 1 to 2 players');
+  rTeam.status = 'playing';
+  Engine.tick(rTeam, Engine.DT);
+  assert.equal(rTeam.status, 'playing', 'Team match does not instantly finish on Tick 1');
+
+  // 2. Bot Pass 2 in 20P Royale never assigns a main character name to a mismatched sprite
+  const baseNames = new Map(CHARACTERS.map((c) => [c.shortName.toLowerCase(), c.id]));
+  const r20 = Engine.createBoomRoom({ mode: 'royale', mapIndex: 4, seed: 602 });
+  Engine.addLobbyPlayer(r20, { id: 'u1', name: 'Phù Thủy', charId: 'draco' });
+  Engine.startMatch(r20, { mode: 'royale', mapIndex: 4 });
+  assert.equal(r20.players.length, 20);
+  for (const p of r20.players) {
+    if (!p.isBot) continue;
+    const stripped = p.name.replace(/\s*\(AI\)$/i, '').trim().toLowerCase();
+    if (baseNames.has(stripped)) {
+      assert.equal(p.charId, baseNames.get(stripped), `Bot "${p.name}" must use matching sprite "${baseNames.get(stripped)}" (got "${p.charId}")`);
+    }
+  }
+
+  // 3. NaN / non-numeric mapIndex does not produce NaN or throw in getSnapshot
+  const rBad = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 'not-a-number' });
+  assert.equal(Number.isInteger(rBad.mapIndex), true);
+  const snap = Engine.getSnapshot(rBad, false);
+  assert.equal(snap.mapIndex, 0);
+  assert.ok(snap.mapId);
+});
+
+test('Regression Online Server (P0/P1/P2): settings shrink 409, Boss 4P cap, SSE host transfer, start mid-match 409, hardening', async () => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  const post = async (urlPath, body) => {
+    const res = await fetch(base + urlPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return { status: res.status, data: await res.json() };
+  };
+
+  const openSse = (code, id, token) => new Promise((resolve, reject) => {
+    const req = http.get(`${base}/api/boom/events?code=${code}&id=${id}&token=${token}`, (res) => {
+      res.once('data', () => resolve({ req, res }));
+    });
+    req.on('error', reject);
+  });
+
+  try {
+    // 1. /api/health accepts GET & HEAD (200), rejects PUT (405)
+    assert.equal((await fetch(base + '/api/health')).status, 200);
+    assert.equal((await fetch(base + '/api/health', { method: 'HEAD' })).status, 200);
+    assert.equal((await fetch(base + '/api/health', { method: 'PUT' })).status, 405);
+
+    // 2. Non-plain-object JSON rejected with 400
+    for (const rawBody of ['[]', '123', '"hello"', 'null']) {
+      const r = await fetch(base + '/api/boom/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: rawBody
+      });
+      assert.equal(r.status, 400, `Non-object JSON ${rawBody} rejected with 400`);
+    }
+
+    // 3. Boss mode on Mega map caps maxPlayers === 4 and rejects 5th human with 409
+    const bossMega = await post('/api/boom/create', { name: 'BossHost', charId: 'harry', mode: 'boss', mapIndex: 4 });
+    assert.equal(bossMega.status, 200);
+    assert.equal(bossMega.data.maxPlayers, 4, 'Boss Mega room maxPlayers === 4');
+    const bGuests = [];
+    for (let i = 2; i <= 4; i++) {
+      const g = await post('/api/boom/join', { code: bossMega.data.code, name: `B${i}` });
+      assert.equal(g.status, 200);
+      bGuests.push(g.data);
+    }
+    const bFifth = await post('/api/boom/join', { code: bossMega.data.code, name: 'B5' });
+    assert.equal(bFifth.status, 409, '5th human rejected on Boss Mega room');
+    for (const g of bGuests) await post('/api/boom/leave', { code: bossMega.data.code, id: g.id, token: g.token });
+    await post('/api/boom/leave', { code: bossMega.data.code, id: bossMega.data.id, token: bossMega.data.token });
+
+    // 4. Royale room with 6 humans rejects /api/boom/settings shrinking to 4P (classic FFA or Boss Mega) with 409
+    const r6 = await post('/api/boom/create', { name: 'RHost', charId: 'harry', mode: 'royale', mapIndex: 4 });
+    const r6Guests = [];
+    for (let i = 2; i <= 6; i++) {
+      const g = await post('/api/boom/join', { code: r6.data.code, name: `RG${i}` });
+      assert.equal(g.status, 200);
+      r6Guests.push(g.data);
+    }
+    const shrinkFfa = await post('/api/boom/settings', { code: r6.data.code, id: r6.data.id, token: r6.data.token, mode: 'ffa', mapIndex: 0 });
+    assert.equal(shrinkFfa.status, 409, 'Shrinking 6-human room to 4P FFA rejected with 409');
+    const shrinkBoss = await post('/api/boom/settings', { code: r6.data.code, id: r6.data.id, token: r6.data.token, mode: 'boss', mapIndex: 4 });
+    assert.equal(shrinkBoss.status, 409, 'Shrinking 6-human room to 4P Boss Mega rejected with 409');
+    assert.equal(boomRooms.get(r6.data.code).mode, 'royale', 'Room mode remained untouched after 409');
+    for (const g of r6Guests) await post('/api/boom/leave', { code: r6.data.code, id: g.id, token: g.token });
+    await post('/api/boom/leave', { code: r6.data.code, id: r6.data.id, token: r6.data.token });
+
+    // 5. SSE host disconnect transfers room.host immediately to connected guest & /api/boom/rooms reports new hostName!
+    const hRoom = await post('/api/boom/create', { name: 'OrigHost', charId: 'harry', mode: 'ffa', mapIndex: 0 });
+    const gJoin = await post('/api/boom/join', { code: hRoom.data.code, name: 'NewHost', charId: 'luna' });
+    const sse1 = await openSse(hRoom.data.code, hRoom.data.id, hRoom.data.token);
+    const sse2 = await openSse(hRoom.data.code, gJoin.data.id, gJoin.data.token);
+    sse1.req.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(boomRooms.get(hRoom.data.code).host, gJoin.data.id, 'Host transferred immediately on SSE disconnect');
+    const listedRooms = await (await fetch(base + '/api/boom/rooms')).json();
+    const listed = listedRooms.find((r) => r.code === hRoom.data.code);
+    assert.equal(listed?.hostName, 'NewHost', '/api/boom/rooms reflects transferred room.host');
+
+    // New host starts match (200), then calling /api/boom/start again during countdown/playing returns 409!
+    const st1 = await post('/api/boom/start', { code: hRoom.data.code, id: gJoin.data.id, token: gJoin.data.token });
+    assert.equal(st1.status, 200, 'Transferred host can start match');
+    const stMid = await post('/api/boom/start', { code: hRoom.data.code, id: gJoin.data.id, token: gJoin.data.token });
+    assert.equal(stMid.status, 409, 'POST /api/boom/start blocked during countdown with 409');
+    boomRooms.get(hRoom.data.code).status = 'playing';
+    const stPlaying = await post('/api/boom/start', { code: hRoom.data.code, id: gJoin.data.id, token: gJoin.data.token });
+    assert.equal(stPlaying.status, 409, 'POST /api/boom/start blocked during playing with 409');
+
+    // Finished room can rematch (200) AND empty disconnected finished room is reaped after 30s!
+    boomRooms.get(hRoom.data.code).status = 'finished';
+    const stRematch = await post('/api/boom/start', { code: hRoom.data.code, id: gJoin.data.id, token: gJoin.data.token });
+    assert.equal(stRematch.status, 200, 'POST /api/boom/start allowed for rematch when finished');
+
+    boomRooms.get(hRoom.data.code).status = 'finished';
+    sse2.req.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    reapStaleRooms(Date.now() + 35000);
+    assert.equal(boomRooms.has(hRoom.data.code), false, 'Disconnected finished room reaped after 30s TTL');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Full 20-Character Hogwarts Roster: 20 unique playable wizards, 0 duplicates in 20P Royale & complete 13-pose manifest sprites', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  assert.equal(CHARACTERS.length, 20, 'Catalog defines exactly 20 playable Hogwarts wizards');
+  const uniqueIds = new Set(CHARACTERS.map((c) => c.id));
+  assert.equal(uniqueIds.size, 20, 'All 20 character IDs are unique');
+
+  // 20-player Royale spawns 20 completely distinct wizards with zero duplicate sprites!
+  const royale = Engine.createBoomRoom({ mode: 'royale', mapIndex: 4, seed: 2026 });
+  Engine.addLobbyPlayer(royale, { id: 'p1', name: 'DobbyFan', charId: 'dobby' });
+  Engine.startMatch(royale, { mode: 'royale', mapIndex: 4 });
+  assert.equal(royale.players.length, 20);
+  const spawnedChars = new Set(royale.players.map((p) => p.charId));
+  assert.equal(spawnedChars.size, 20, 'All 20 players in Battle Royale use 20 distinct Hogwarts characters');
+
+  // Every character has all 13 sprites in manifest.json & on disk (10 canonical groundPad=4 + trapped/victory/portrait)
+  const manifestPath = path.join(__dirname, '..', 'boom', 'assets', 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const walkPoses = ['front', 'front_a', 'front_b', 'back', 'back_a', 'back_b', 'side', 'side_a', 'side_pass', 'side_b'];
+  const extraPoses = ['trapped', 'victory', 'portrait'];
+  for (const c of CHARACTERS) {
+    assert.equal(CHAR_BY_ID[c.id], c);
+    for (const pose of walkPoses) {
+      const entry = manifest.sprites[`char.${c.id}.${pose}`];
+      assert.ok(entry, `manifest contains char.${c.id}.${pose}`);
+      assert.equal(entry.canonical, true, `char.${c.id}.${pose} is canonical`);
+      assert.equal(entry.groundPad, 4, `char.${c.id}.${pose} has groundPad === 4`);
+      const fp = path.join(__dirname, '..', 'boom', entry.path.replace(/^\//, ''));
+      assert.ok(fs.existsSync(fp), `sprite file exists on disk: ${entry.path}`);
+    }
+    for (const pose of extraPoses) {
+      const entry = manifest.sprites[`char.${c.id}.${pose}`];
+      assert.ok(entry, `manifest contains char.${c.id}.${pose}`);
+      const fp = path.join(__dirname, '..', 'boom', entry.path.replace(/^\//, ''));
+      assert.ok(fs.existsSync(fp), `sprite file exists on disk: ${entry.path}`);
+    }
+  }
+});
+
+test('Regression v14.1 (P1-1, P1-2, P1-3): Sudden Death hitbox nudge/crush, Boss bomb passIds, sliding bomb stop passIds', () => {
+  // 1. P1-1: Sudden Death falling on (0,0) nudges edge-clipping player on (1,0) smoothly out of SUDDEN tile (horizontal + diagonal)
+  {
+    const r = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 1411 });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.addLobbyPlayer(r, { id: 'p2', name: 'Draco', charId: 'draco' });
+    Engine.startMatch(r, { mode: 'ffa', mapIndex: 0 });
+    r.status = 'playing';
+    for (const q of r.players) { if (q.id !== 'p1' && q.id !== 'p2') q.status = 'dead'; }
+    for (let y = 0; y <= 3; y++) for (let x = 0; x <= 4; x++) r.grid[y * r.gridW + x] = TILE.EMPTY;
+
+    const p1 = r.players.find((q) => q.id === 'p1');
+    const p2 = r.players.find((q) => q.id === 'p2');
+    p1.x = 1.15; p1.y = 0.5;
+    p2.x = 14.5; p2.y = 12.5;
+    r.timeLeft = 40;
+    r.fallingBlocks.push({ x: 0, y: 0, timer: 0.01 });
+    Engine.tick(r, Engine.DT);
+    assert.equal(r.grid[0], TILE.SUDDEN, '(0,0) turned into TILE.SUDDEN');
+    assert.equal(p1.status, 'alive', 'Edge-clipping player survived Sudden Death drop on adjacent tile');
+    assert.ok(p1.x >= 1.34, `Player nudged smoothly outside SUDDEN hitbox edge (x=${p1.x.toFixed(4)})`);
+    const xAfterNudge = p1.x;
+    Engine.setPlayerInput(r, 'p1', { right: true });
+    for (let i = 0; i < 20; i++) Engine.tick(r, Engine.DT);
+    assert.ok(p1.x - xAfterNudge > 1.0, `Player moved freely right after Sudden Death nudge (moved=${(p1.x - xAfterNudge).toFixed(2)})`);
+
+    // Diagonal corner clip: (2,0) drops while p1 stands at (3.15, 1.20)
+    Engine.setPlayerInput(r, 'p1', {});
+    p1.x = 3.15; p1.y = 1.20;
+    r.fallingBlocks.push({ x: 2, y: 0, timer: 0.01 });
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.status, 'alive', 'Diagonally clipping player survived Sudden Death drop');
+    const yAfterDiag = p1.y;
+    Engine.setPlayerInput(r, 'p1', { down: true });
+    for (let i = 0; i < 15; i++) Engine.tick(r, Engine.DT);
+    assert.ok(p1.y - yAfterDiag > 0.8, `Player moved freely after diagonal Sudden Death nudge (dy=${(p1.y - yAfterDiag).toFixed(2)})`);
+
+    // Boxed-in crush fallback: no valid standable space on player's tile -> crushed cleanly instead of stuck!
+    Engine.setPlayerInput(r, 'p1', {});
+    p1.x = 1.15; p1.y = 2.5;
+    r.grid[2 * r.gridW + 0] = TILE.EMPTY;
+    r.bombs.push({ id: 9101, ownerId: 'p2', team: 1, x: 1.5, y: 2.5, vx: 0, vy: 0, bounces: 0, power: 2, fuse: 5, passIds: new Set(), isBossBomb: false });
+    r.fallingBlocks.push({ x: 0, y: 2, timer: 0.01 });
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.status, 'dead', 'Edge-clipping player with no valid standable space is crushed cleanly');
+  }
+
+  // 2. P1-2: Boss Basilisk venom bomb grants passIds to overlapping players (< 0.85) so they are never locked in place
+  {
+    const r = Engine.createBoomRoom({ mode: 'boss', mapIndex: 3, seed: 1412 });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.startMatch(r, { mode: 'boss', mapIndex: 3 });
+    r.status = 'playing';
+    for (const q of r.players) { if (q.id !== 'p1') q.status = 'dead'; }
+    const p1 = r.players.find((q) => q.id === 'p1');
+    r.boss.x = 7.5; r.boss.y = 6.5; r.boss.attackTimer = 0.01; r.boss.moveTimer = 5;
+    p1.x = 5.5; p1.y = 6.5;
+    Engine.tick(r, Engine.DT);
+    const bossBomb = r.bombs.find((b) => b.isBossBomb && Math.floor(b.x) === 5 && Math.floor(b.y) === 6);
+    assert.ok(bossBomb, 'Boss Basilisk spawned venom bomb at offset (-2, 0) -> (5, 6)');
+    assert.equal(bossBomb.passIds.has('p1'), true, 'Boss bomb granted passIds to player standing on bomb tile');
+    const xStart = p1.x;
+    Engine.setPlayerInput(r, 'p1', { left: true });
+    for (let i = 0; i < 15; i++) Engine.tick(r, Engine.DT);
+    assert.ok(xStart - p1.x > 0.8, `Player escaped Boss venom bomb cleanly (moved=${(xStart - p1.x).toFixed(2)})`);
+    assert.equal(bossBomb.passIds.has('p1'), false, 'Boss bomb revoked passIds once player cleared > 0.86');
+  }
+
+  // 3. P1-3: Sliding bomb stopping next to off-center player grants passIds so target is never locked in place
+  {
+    const r = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 1413 });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.addLobbyPlayer(r, { id: 'p2', name: 'Draco', charId: 'draco' });
+    Engine.startMatch(r, { mode: 'ffa', mapIndex: 0 });
+    r.status = 'playing';
+    for (const q of r.players) { if (q.id !== 'p1' && q.id !== 'p2') q.status = 'dead'; }
+    for (let x = 2; x <= 8; x++) r.grid[4 * r.gridW + x] = TILE.EMPTY;
+    const p1 = r.players.find((q) => q.id === 'p1');
+    const p2 = r.players.find((q) => q.id === 'p2');
+    p1.x = 5.15; p1.y = 4.5;
+    p2.x = 14.5; p2.y = 12.5;
+    const slidingBomb = { id: 9102, ownerId: 'p2', team: 1, x: 3.5, y: 4.5, vx: 9.5, vy: 0, bounces: 0, power: 2, fuse: 5, passIds: new Set(), isBossBomb: false };
+    r.bombs.push(slidingBomb);
+    for (let i = 0; i < 15 && slidingBomb.vx !== 0; i++) Engine.tick(r, Engine.DT);
+    assert.equal(slidingBomb.vx, 0, 'Sliding bomb stopped cleanly upon reaching off-center player');
+    assert.equal(slidingBomb.x, 4.5, 'Stopped sliding bomb snapped to tile center (4.5, 4.5)');
+    assert.equal(slidingBomb.passIds.has('p1'), true, 'Stopped sliding bomb granted passIds to overlapping off-center player');
+    const xStart = p1.x;
+    Engine.setPlayerInput(r, 'p1', { right: true });
+    for (let i = 0; i < 15; i++) Engine.tick(r, Engine.DT);
+    assert.ok(p1.x - xStart > 0.8, `Off-center player moved freely away from stopped sliding bomb (moved=${(p1.x - xStart).toFixed(2)})`);
+    assert.equal(slidingBomb.passIds.has('p1'), false, 'Stopped sliding bomb revoked passIds once player cleared > 0.86');
+  }
+});
+
+test('Regression v14.1 (P1-5): 20-Wizard Catalog has 0 strict-dominance pairs, 0 duplicate statlines & balanced 19.5..20.5 budgets', () => {
+  assert.equal(CHARACTERS.length, 20);
+  const statVec = (c) => [
+    c.start.bombs,
+    c.start.power,
+    c.start.speed,
+    c.start.needle || 0,
+    c.start.dart || 0,
+    c.start.kick ? 1 : 0,
+    c.max.bombs,
+    c.max.power,
+    c.max.speed
+  ];
+  const calcBudget = (c) =>
+    c.start.bombs + c.start.power + c.start.speed +
+    1.5 * (c.start.needle || 0) + 1.0 * (c.start.dart || 0) + 1.0 * (c.start.kick ? 1 : 0) +
+    0.5 * (c.max.bombs + c.max.power + c.max.speed);
+
+  for (const c of CHARACTERS) {
+    for (const k of ['bombs', 'power', 'speed']) {
+      assert.ok(Number.isInteger(c.start[k]) && Number.isInteger(c.max[k]), `${c.id}.${k} are integers`);
+      assert.ok(c.start[k] >= 1 && c.start[k] <= c.max[k] && c.max[k] <= 9, `${c.id}.${k} satisfies 1 <= start <= max <= 9`);
+    }
+    const b = calcBudget(c);
+    assert.ok(b >= 19.5 && b <= 20.5, `${c.id} budget ${b.toFixed(1)} stays within balanced window [19.5, 20.5]`);
+    assert.ok(typeof c.perk === 'string' && c.perk.trim().length > 10, `${c.id} has descriptive Vietnamese perk`);
+  }
+
+  const dominancePairs = [];
+  const duplicatePairs = [];
+  for (let i = 0; i < CHARACTERS.length; i++) {
+    for (let j = 0; j < CHARACTERS.length; j++) {
+      if (i === j) continue;
+      const a = CHARACTERS[i];
+      const b = CHARACTERS[j];
+      const va = statVec(a);
+      const vb = statVec(b);
+      if (va.every((v, idx) => v === vb[idx])) {
+        duplicatePairs.push(`${a.id} == ${b.id}`);
+      } else if (va.every((v, idx) => v >= vb[idx]) && va.some((v, idx) => v > vb[idx])) {
+        dominancePairs.push(`${a.id} > ${b.id}`);
+      }
+    }
+  }
+  assert.deepEqual(dominancePairs, [], `Expected 0 strict-dominance pairs across 20x19 wizards, got: ${dominancePairs.join(', ')}`);
+  assert.deepEqual(duplicatePairs, [], `Expected 0 duplicate stat vectors, got: ${duplicatePairs.join(', ')}`);
+});
+
+test('Regression v14.1 (P2-3): Bot AI fires Magic Dart [Q] through MAGIC_WALL — prioritizes ally rescue over enemy KO & respects solid blockers', () => {
+  // 1. Team mode: Bot prioritizes rescuing trapped ally behind MAGIC_WALL over closer trapped enemy
+  {
+    const r = Engine.createBoomRoom({ mode: 'team', mapIndex: 0, seed: 1421 });
+    Engine.startMatch(r, { mode: 'team', mapIndex: 0 });
+    r.status = 'playing';
+    for (let x = 1; x <= 13; x++) r.grid[5 * r.gridW + x] = TILE.EMPTY;
+    for (let y = 4; y <= 6; y++) for (let x = 1; x <= 13; x++) r.grid[y * r.gridW + x] = TILE.EMPTY;
+    r.grid[5 * r.gridW + 5] = TILE.MAGIC_WALL; // Between bot (7,5) and trapped ally (3,5)!
+
+    const team0 = r.players.filter((p) => p.team === 0);
+    const team1 = r.players.filter((p) => p.team === 1);
+    const shooter = team0[0];
+    const ally = team0[1];
+    const enemy = team1[0];
+    team1[1].status = 'dead';
+
+    shooter.x = 7.5; shooter.y = 5.5; shooter.dir = 'down'; shooter.darts = 1; shooter.dartCooldown = 0; shooter.needles = 0;
+    ally.x = 3.5; ally.y = 5.5; ally.status = 'trapped'; ally.trapTimer = 4.8; ally.needles = 0;
+    enemy.x = 10.5; enemy.y = 5.5; enemy.status = 'trapped'; enemy.trapTimer = 4.8; enemy.needles = 0;
+
+    for (let i = 0; i < 35; i++) Engine.tick(r, Engine.DT);
+    assert.equal(shooter.darts, 0, 'Bot fired its Magic Dart [Q]');
+    assert.equal(ally.status, 'alive', 'Bot prioritized rescuing trapped ally through MAGIC_WALL');
+    assert.equal(shooter.rescues, 1, 'Bot dart rescue incremented rescues counter');
+    assert.equal(r.grid[5 * r.gridW + 5], TILE.MAGIC_WALL, 'MAGIC_WALL stayed intact');
+  }
+
+  // 2. FFA mode: Bot fires Magic Dart [Q] through MAGIC_WALL to pop trapped enemy for KO
+  {
+    const r = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 1422 });
+    Engine.startMatch(r, { mode: 'ffa', mapIndex: 0 });
+    r.status = 'playing';
+    for (let i = 2; i < r.players.length; i++) r.players[i].status = 'dead';
+    for (let y = 4; y <= 6; y++) for (let x = 1; x <= 13; x++) r.grid[y * r.gridW + x] = TILE.EMPTY;
+    r.grid[5 * r.gridW + 6] = TILE.MAGIC_WALL;
+
+    const bot = r.players[0];
+    const enemy = r.players[1];
+    bot.x = 3.5; bot.y = 5.5; bot.dir = 'up'; bot.darts = 1; bot.dartCooldown = 0; bot.needles = 0;
+    enemy.x = 9.5; enemy.y = 5.5; enemy.status = 'trapped'; enemy.trapTimer = 4.8; enemy.needles = 0;
+
+    for (let i = 0; i < 40 && r.status === 'playing'; i++) Engine.tick(r, Engine.DT);
+    assert.equal(bot.darts, 0, 'Bot fired Magic Dart [Q] at trapped enemy');
+    assert.equal(enemy.status, 'dead', 'Bot Magic Dart pierced MAGIC_WALL and popped trapped enemy');
+    assert.equal(bot.kills, 1, 'Bot credited with KO from Magic Dart');
+  }
+
+  // 3. Blocked LOS (TILE.SOLID or TILE.BUMPER): Bot holds fire instead of wasting Magic Dart
+  {
+    const r = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 1423 });
+    Engine.startMatch(r, { mode: 'ffa', mapIndex: 0 });
+    r.status = 'playing';
+    for (let i = 2; i < r.players.length; i++) r.players[i].status = 'dead';
+    r.grid.fill(TILE.SOLID);
+    for (let x = 2; x <= 9; x++) r.grid[5 * r.gridW + x] = TILE.EMPTY;
+    r.grid[5 * r.gridW + 5] = TILE.BUMPER; // Blocks direct dart LOS!
+
+    const bot = r.players[0];
+    const enemy = r.players[1];
+    bot.x = 3.5; bot.y = 5.5; bot.dir = 'right'; bot.darts = 1; bot.dartCooldown = 0; bot.needles = 0;
+    enemy.x = 8.5; enemy.y = 5.5; enemy.status = 'trapped'; enemy.trapTimer = 4.8; enemy.needles = 0;
+
+    for (let i = 0; i < 15; i++) Engine.tick(r, Engine.DT);
+    assert.equal(bot.darts, 1, 'Bot did not waste Magic Dart when BUMPER blocks line-of-sight');
+  }
+});
+
+test('v15.0 Ultimates [R]: all 20 wizards & 5 archetypes (apparate, patronus, protego, fiendfyre 8-way, leviosa) + cooldown reductions', () => {
+  // 1. Catalog verification: 5 archetypes, all 20 characters have valid ultimate metadata
+  assert.equal(Object.keys(ULTIMATE_ARCHETYPES).length, 5);
+  const expectedMapping = {
+    apparate: ['dobby', 'dumbledore', 'newt', 'luna'],
+    patronus: ['harry', 'sirius', 'cedric', 'cho'],
+    protego: ['hermione', 'mcgonagall', 'neville', 'snape'],
+    fiendfyre: ['fred', 'george', 'bellatrix', 'draco'],
+    leviosa: ['ron', 'ginny', 'hagrid', 'tonks']
+  };
+  for (const [archId, charIds] of Object.entries(expectedMapping)) {
+    const arch = ULTIMATE_ARCHETYPES[archId];
+    assert.ok(arch, `archetype ${archId} exists`);
+    for (const cid of charIds) {
+      const c = CHAR_BY_ID[cid];
+      assert.ok(c && c.ultimate, `${cid} has ultimate`);
+      assert.equal(c.ultimate.id, archId, `${cid} uses ${archId}`);
+      assert.equal(c.ultimate.cooldown, arch.cooldown, `${cid} cooldown matches ${arch.cooldown}`);
+      assert.equal(c.ultimate.color, arch.color, `${cid} color matches ${arch.color}`);
+      assert.ok(c.ultimate.name.length > 2 && c.ultimate.shortName.length > 1 && c.ultimate.desc.length > 5);
+    }
+  }
+
+  const makeUltLab = (charId, seed) => {
+    const r = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Hero', charId });
+    Engine.addLobbyPlayer(r, { id: 'p2', name: 'Dummy', charId: 'harry' });
+    Engine.startMatch(r, { mode: 'ffa', mapIndex: 0 });
+    r.status = 'playing';
+    for (const q of r.players) { if (q.id !== 'p1' && q.id !== 'p2') q.status = 'dead'; }
+    for (let y = 1; y <= 11; y++) for (let x = 1; x <= 13; x++) r.grid[y * r.gridW + x] = TILE.EMPTY;
+    const p1 = r.players.find((q) => q.id === 'p1');
+    const p2 = r.players.find((q) => q.id === 'p2');
+    p1.x = 2.5; p1.y = 5.5; p1.dir = 'right';
+    p2.x = 13.5; p2.y = 11.5;
+    return { r, p1, p2 };
+  };
+
+  // 2. Initial cooldown 3.5s, crate break reduces by 0.5s, KO reduces by 4.0s
+  {
+    const { r, p1, p2 } = makeUltLab('dobby', 1501);
+    assert.equal(p1.ultCd, 3.5, 'Ultimate starts with 3.5s cooldown');
+    assert.equal(p1.ultMaxCd, 14, 'Dobby apparate max cooldown is 14s');
+    Engine.setPlayerInput(r, 'p1', { ultimate: true });
+    Engine.tick(r, Engine.DT);
+    assert.equal(r.events.some((e) => e.kind === 'ult_cast'), false, 'Cannot cast ultimate while on cooldown');
+    Engine.setPlayerInput(r, 'p1', {});
+
+    // Breaking a SOFT block reduces ultCd by 0.5s
+    r.grid[5 * r.gridW + 5] = TILE.SOFT;
+    p1.ultCd = 10.0;
+    p1.invulnTimer = 5;
+    r.bombs.push({ id: 5001, ownerId: 'p1', team: p1.team, x: 4.5, y: 5.5, vx: 0, vy: 0, power: 2, fuse: 0.01, passIds: new Set(), isBossBomb: false });
+    Engine.tick(r, Engine.DT);
+    assert.ok(p1.ultCd < 9.52 && p1.ultCd > 9.45, `Crate break reduced ultCd by 0.5s (ultCd=${p1.ultCd.toFixed(3)})`);
+
+    // Enemy KO reduces ultCd by 4.0s
+    r.splashes = [];
+    p1.ultCd = 8.0;
+    p2.status = 'trapped'; p2.trapTimer = 4.0; p2.x = 2.6; p2.y = 5.5;
+    Engine.tick(r, Engine.DT);
+    assert.equal(p2.status, 'dead');
+    assert.ok(p1.ultCd < 4.02 && p1.ultCd > 3.95, `Enemy KO reduced ultCd by 4.0s (ultCd=${p1.ultCd.toFixed(3)})`);
+  }
+
+  // 3. Archetype 1: APPARATE (blinks 4 tiles through SOLID walls, grants passIds on destination bomb, invuln >= 0.45)
+  {
+    const { r, p1 } = makeUltLab('dobby', 1502);
+    r.grid[5 * r.gridW + 4] = TILE.SOLID;
+    r.grid[5 * r.gridW + 5] = TILE.SOLID;
+    const destBomb = { id: 5002, ownerId: 'p2', team: 1, x: 6.5, y: 5.5, vx: 0, vy: 0, power: 2, fuse: 5, passIds: new Set(), isBossBomb: false };
+    r.bombs.push(destBomb);
+    p1.ultCd = 0;
+    r.events = [];
+    Engine.setPlayerInput(r, 'p1', { ultimate: true });
+    Engine.tick(r, Engine.DT);
+    assert.equal(Math.floor(p1.x), 6, 'Apparate blinked 4 tiles through solid walls');
+    assert.equal(Math.floor(p1.y), 5);
+    assert.equal(destBomb.passIds.has('p1'), true, 'Apparate granted passIds for bomb at destination');
+    assert.ok(p1.invulnTimer >= 0.43, 'Apparate granted short invulnerability');
+    assert.equal(p1.ultCd, 14, 'Apparate reset cooldown to 14s');
+    const ev = r.events.find((e) => e.kind === 'ult_cast' && e.ultId === 'apparate');
+    assert.ok(ev && ev.fromX < 3 && ev.x > 6, 'ult_cast apparate event carries fromX/fromY/x/y');
+    // Verify player walks smoothly off destination bomb (never stuck!)
+    Engine.setPlayerInput(r, 'p1', { right: true });
+    for (let i = 0; i < 15; i++) Engine.tick(r, Engine.DT);
+    assert.ok(p1.x > 7.2, 'Player walked freely off destination bomb after apparate');
+  }
+
+  // 4. Archetype 2: PATRONUS (pushes nearby bombs away, clears chillTimer, invuln >= 1.1s)
+  {
+    const { r, p1 } = makeUltLab('harry', 1503);
+    p1.x = 6.5; p1.y = 5.5; p1.chillTimer = 2.0; p1.ultCd = 0;
+    const nearBomb = { id: 5003, ownerId: 'p2', team: 1, x: 8.5, y: 5.5, vx: 0, vy: 0, power: 2, fuse: 5, passIds: new Set(), isBossBomb: false };
+    const farBomb = { id: 5004, ownerId: 'p2', team: 1, x: 11.5, y: 5.5, vx: 0, vy: 0, power: 2, fuse: 5, passIds: new Set(), isBossBomb: false };
+    r.bombs.push(nearBomb, farBomb);
+    r.events = [];
+    Engine.setPlayerInput(r, 'p1', { ultimate: true });
+    Engine.tick(r, Engine.DT);
+    assert.ok(nearBomb.vx > 0, 'Patronus pushed nearby bomb (dist 2.0 <= 3.2) away');
+    assert.equal(farBomb.vx, 0, 'Patronus left far bomb (dist 5.0 > 3.2) untouched');
+    assert.equal(p1.chillTimer, 0, 'Patronus cleared chillTimer');
+    assert.ok(p1.invulnTimer >= 1.05, 'Patronus granted 1.1s invulnerability');
+    const ev = r.events.find((e) => e.kind === 'ult_cast' && e.ultId === 'patronus');
+    assert.ok(ev && ev.radius === 3.2, 'Patronus emitted ult_cast with radius 3.2');
+  }
+
+  // 5. Archetype 3: PROTEGO (+1 shieldCharges up to 2, invuln >= 0.4s)
+  {
+    const { r, p1 } = makeUltLab('hermione', 1504);
+    p1.ultCd = 0; p1.shieldCharges = 0;
+    Engine.setPlayerInput(r, 'p1', { ultimate: true });
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.shieldCharges, 1, 'Protego granted +1 shield charge');
+    assert.ok(p1.invulnTimer >= 0.38);
+    // Casting again caps at 2
+    p1.ultCd = 0; p1.prevUltPressed = false;
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.shieldCharges, 2, 'Protego stacked shield to max 2');
+    p1.ultCd = 0; p1.prevUltPressed = false;
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.shieldCharges, 2, 'Protego caps shieldCharges at 2');
+  }
+
+  // 6. Archetype 4: FIENDFYRE (8-way diagBlast, pierces MAGIC_WALL diagonally, stops at SOLID/BUMPER, upgrades own bomb at feet)
+  {
+    const { r, p1 } = makeUltLab('bellatrix', 1505);
+    p1.x = 6.5; p1.y = 6.5; p1.power = 2; p1.ultCd = 0;
+    // Place own bomb first, then cast Fiendfyre to upgrade it!
+    assert.ok(Engine.placeBomb(r, p1));
+    assert.equal(r.bombs[0].diagBlast, false);
+    assert.equal(r.bombs[0].power, 2);
+    r.grid[5 * r.gridW + 7] = TILE.MAGIC_WALL; // NE step 1: diagonal ray must pierce!
+    r.grid[4 * r.gridW + 8] = TILE.SOFT;       // NE step 2 behind MAGIC_WALL: must break!
+    r.grid[7 * r.gridW + 5] = TILE.BUMPER;     // SW step 1: diagonal ray must stop!
+    r.grid[8 * r.gridW + 4] = TILE.SOFT;       // SW step 2 behind BUMPER: must survive!
+    r.events = [];
+    Engine.setPlayerInput(r, 'p1', { ultimate: true });
+    Engine.tick(r, Engine.DT);
+    assert.equal(r.bombs.length, 1, 'Fiendfyre upgraded existing own bomb at feet');
+    assert.equal(r.bombs[0].diagBlast, true, 'Upgraded bomb has diagBlast=true');
+    assert.equal(r.bombs[0].power, 4, 'Upgraded bomb gained +2 power');
+    assert.equal(Engine.getSnapshot(r, false).bombs[0].diagBlast, true, 'Snapshot exposes diagBlast=true');
+    p1.invulnTimer = 5;
+    r.bombs[0].fuse = 0.01;
+    Engine.tick(r, Engine.DT);
+    assert.equal(r.grid[5 * r.gridW + 7], TILE.MAGIC_WALL, 'MAGIC_WALL stayed intact on diagonal blast');
+    assert.equal(r.grid[4 * r.gridW + 8], TILE.EMPTY, '8-way Fiendfyre pierced MAGIC_WALL diagonally and broke SOFT behind it');
+    assert.equal(r.grid[7 * r.gridW + 5], TILE.BUMPER, 'BUMPER stayed intact');
+    assert.equal(r.grid[8 * r.gridW + 4], TILE.SOFT, 'BUMPER blocked diagonal Fiendfyre ray');
+  }
+
+  // 7. Archetype 5: LEVIOSA (conjures & throws bomb 4 tiles over walls + grants boostTimer 2.2s for +28% speed)
+  {
+    const { r, p1 } = makeUltLab('ron', 1506);
+    p1.x = 2.5; p1.y = 5.5; p1.dir = 'right'; p1.ultCd = 0;
+    r.grid[5 * r.gridW + 4] = TILE.SOLID; // Wall in between!
+    r.events = [];
+    Engine.setPlayerInput(r, 'p1', { ultimate: true });
+    Engine.tick(r, Engine.DT);
+    assert.equal(r.thrownBombs.length, 1, 'Leviosa conjured and launched a thrown bomb');
+    assert.equal(Math.floor(r.thrownBombs[0].toX), 6, 'Leviosa threw bomb 4 tiles right over solid wall');
+    assert.ok(p1.boostTimer >= 2.15, 'Leviosa granted 2.2s speed boost');
+    assert.ok(r.events.some((e) => e.kind === 'ult_cast' && e.ultId === 'leviosa'));
+
+    // Verify +28% boost speed vs normal speed
+    Engine.setPlayerInput(r, 'p1', { down: true });
+    const yStartBoost = p1.y;
+    for (let i = 0; i < 15; i++) Engine.tick(r, Engine.DT);
+    const boostDist = p1.y - yStartBoost;
+
+    p1.boostTimer = 0;
+    p1.y = 5.5;
+    const yStartNorm = p1.y;
+    for (let i = 0; i < 15; i++) Engine.tick(r, Engine.DT);
+    const normDist = p1.y - yStartNorm;
+    const ratio = boostDist / normDist;
+    assert.ok(ratio > 1.25 && ratio < 1.31, `Leviosa boostTimer moves ~28% faster (ratio=${ratio.toFixed(3)})`);
+  }
+});
+
+test('v15.0 Items (Glove throw+stun, Shield block, Remote [X]), Loot Drop on KO, Killstreak & Quick Emotes', () => {
+  assert.ok(ITEMS.glove && ITEMS.shield && ITEMS.remote, 'Catalog defines glove, shield, and remote items');
+  assert.equal(EMOTES.length, 4, 'Catalog defines 4 emotes');
+  assert.equal(Object.getPrototypeOf(EMOTE_BY_ID), null, 'EMOTE_BY_ID uses null prototype');
+
+  const makeItemLab = (seed) => {
+    const r = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.addLobbyPlayer(r, { id: 'p2', name: 'Draco', charId: 'draco' });
+    Engine.addLobbyPlayer(r, { id: 'p3', name: 'Ron', charId: 'ron' });
+    Engine.addLobbyPlayer(r, { id: 'p4', name: 'Luna', charId: 'luna' });
+    Engine.startMatch(r, { mode: 'ffa', mapIndex: 0 });
+    r.status = 'playing';
+    for (let y = 1; y <= 11; y++) for (let x = 1; x <= 13; x++) r.grid[y * r.gridW + x] = TILE.EMPTY;
+    const [p1, p2, p3, p4] = r.players;
+    p1.x = 2.5; p1.y = 5.5; p1.dir = 'right';
+    p2.x = 6.5; p2.y = 5.5; p2.dir = 'left';
+    p3.x = 12.5; p3.y = 2.5;
+    p4.x = 12.5; p4.y = 10.5;
+    return { r, p1, p2, p3, p4 };
+  };
+
+  // 1. Power Glove: pickup, throw over wall, stun enemy 0.85s, passIds prevents stuck, bounce if blocked
+  {
+    const { r, p1, p2 } = makeItemLab(1510);
+    r.items.push({ id: 6001, kind: 'glove', x: 2.5, y: 5.5, grace: 0 });
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.canThrow, true, 'Glove pickup enabled canThrow');
+
+    // Place a wall between p1 (2,5) and p2 (6,5)
+    r.grid[5 * r.gridW + 4] = TILE.SOLID;
+    assert.ok(Engine.placeBomb(r, p1));
+    // Rising-edge bomb throw requires age > 0.18s; explicit throwBomb [F] works immediately!
+    r.events = [];
+    Engine.setPlayerInput(r, 'p1', { throwBomb: true });
+    Engine.tick(r, Engine.DT);
+    Engine.setPlayerInput(r, 'p1', {});
+    assert.equal(r.thrownBombs.length, 1, 'Glove [F] threw bomb over wall');
+    const snapMid = Engine.getSnapshot(r, false);
+    assert.equal(snapMid.thrownBombs.length, 1, 'Snapshot exports thrownBombs');
+    assert.equal(snapMid.thrownBombs[0].ownerCharId, 'harry');
+    assert.equal(snapMid.thrownBombs[0].duration, 0.42);
+    assert.ok(r.events.some((e) => e.kind === 'throw_bomb'));
+
+    // Tick until bomb lands on p2 at (6,5) -> stuns p2 for 0.85s + grants passIds!
+    for (let i = 0; i < 30; i++) Engine.tick(r, Engine.DT);
+    assert.equal(r.thrownBombs.length, 0, 'Thrown bomb landed');
+    assert.ok(p2.stunTimer > 0.7, `Enemy stunned on head hit (stunTimer=${p2.stunTimer.toFixed(2)})`);
+    assert.ok(r.events.some((e) => e.kind === 'stun' && e.id === 'p2'), 'stun event emitted');
+
+    // During stun, p2 cannot move
+    const stunnedX = p2.x;
+    Engine.setPlayerInput(r, 'p2', { right: true });
+    for (let i = 0; i < 10; i++) Engine.tick(r, Engine.DT);
+    assert.equal(p2.x, stunnedX, 'Stunned enemy cannot move');
+
+    // After stun expires, passIds allows p2 to walk freely off the landed bomb (0 stuck!)
+    p2.stunTimer = 0;
+    const landedBomb = r.bombs.find((b) => Math.floor(b.x) === 6 && Math.floor(b.y) === 5);
+    assert.ok(landedBomb && landedBomb.passIds.has('p2'), 'Landed thrown bomb granted passIds to stunned enemy');
+    landedBomb.fuse = 5;
+    for (let i = 0; i < 18; i++) Engine.tick(r, Engine.DT);
+    assert.ok(p2.x > stunnedX + 0.8, `Enemy escaped landed bomb cleanly once stun ended (x=${p2.x.toFixed(2)})`);
+
+    // Blocked target tile bounces forward 1 tile cleanly!
+    r.bombs = [];
+    p1.x = 2.5; p1.y = 8.5; p1.dir = 'right'; p1.bombCooldown = 0;
+    r.grid[8 * r.gridW + 6] = TILE.SOLID; // Block target (6,8) -> should bounce to (7,8)!
+    assert.ok(Engine.placeBomb(r, p1));
+    // Age > 0.18s -> rising-edge bomb throws it!
+    for (let i = 0; i < 14; i++) Engine.tick(r, Engine.DT);
+    p1.prevBombPressed = false;
+    Engine.setPlayerInput(r, 'p1', { bomb: true });
+    Engine.tick(r, Engine.DT);
+    Engine.setPlayerInput(r, 'p1', {});
+    assert.equal(r.thrownBombs.length, 1, 'Rising-edge bomb threw feet bomb with age > 0.18s');
+    for (let i = 0; i < 30; i++) Engine.tick(r, Engine.DT);
+    const bounced = r.bombs[0];
+    assert.ok(bounced && Math.floor(bounced.x) === 7 && Math.floor(bounced.y) === 8, `Blocked thrown bomb bounced forward to (7,8), got (${bounced?.x}, ${bounced?.y})`);
+  }
+
+  // 2. Shield: blocks splash hit AND blocks enemy Magic Dart (never traps or KOs!)
+  {
+    const { r, p1, p2 } = makeItemLab(1511);
+    r.items.push({ id: 6002, kind: 'shield', x: 2.5, y: 5.5, grace: 0 });
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.shieldCharges, 1, 'Shield pickup granted 1 shield charge');
+
+    // Splash hit blocked by shield
+    r.events = [];
+    r.splashes.push({ x: 2, y: 5, kind: 'center', timer: 0.4, ownerId: 'p2', team: 1, isBoss: false });
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.status, 'alive', 'Shield blocked water splash without trapping');
+    assert.equal(p1.shieldCharges, 0, 'Shield consumed 1 charge');
+    assert.ok(p1.invulnTimer >= 0.6, 'Shield granted 0.65s invuln');
+    assert.ok(r.events.some((e) => e.kind === 'shield_block' && e.id === 'p1'), 'shield_block event emitted');
+
+    // Enemy dart hit blocked by shield
+    r.splashes = [];
+    p1.shieldCharges = 1; p1.invulnTimer = 0;
+    p2.x = 5.5; p2.y = 5.5; p2.dir = 'left'; p2.darts = 1; p2.dartCooldown = 0; p2.prevDartPressed = false;
+    r.events = [];
+    Engine.setPlayerInput(r, 'p2', { dart: true });
+    for (let i = 0; i < 20; i++) Engine.tick(r, Engine.DT);
+    assert.equal(p1.shieldCharges, 0, 'Shield absorbed enemy Magic Dart');
+    assert.equal(p1.status, 'alive');
+    assert.ok(r.events.some((e) => e.kind === 'shield_block' && e.id === 'p1'), 'shield_block emitted on dart');
+  }
+
+  // 3. Remote Bomb [X]: pickup +3 charges, fuse 6.5s, instant remote detonate
+  {
+    const { r, p1 } = makeItemLab(1512);
+    r.items.push({ id: 6003, kind: 'remote', x: 2.5, y: 5.5, grace: 0 });
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.remoteCharges, 3, 'Remote item granted 3 remote bomb charges');
+    assert.ok(Engine.placeBomb(r, p1));
+    assert.equal(p1.remoteCharges, 2, 'Placing remote bomb decremented remoteCharges');
+    assert.equal(r.bombs[0].remote, true);
+    assert.equal(r.bombs[0].fuse, 6.5, 'Remote bomb has 6.5s fuse');
+    assert.equal(Engine.getSnapshot(r, false).bombs[0].remote, true, 'Snapshot exposes remote=true');
+
+    p1.x = 2.5; p1.y = 8.5; // Move clear
+    r.events = [];
+    Engine.setPlayerInput(r, 'p1', { remote: true });
+    Engine.tick(r, Engine.DT);
+    assert.equal(r.bombs.length, 0, '[X] remote detonated all own remote bombs immediately');
+    assert.ok(r.events.some((e) => e.kind === 'remote_detonate' && e.id === 'p1'), 'remote_detonate event emitted');
+  }
+
+  // 4. Loot Drop on KO & Killstreak banner events
+  {
+    const { r, p1, p2, p3, p4 } = makeItemLab(1513);
+    // Give p2 3 collected items so KO drops 1..3 items
+    p2.collectedItems.push('bomb', 'power', 'speed');
+    p3.collectedItems.push('shield');
+    r.events = [];
+    r.items = [];
+
+    // KO #1: p1 pops trapped p2
+    p2.status = 'trapped'; p2.trapTimer = 4.0; p2.x = 2.6; p2.y = 5.5;
+    Engine.tick(r, Engine.DT);
+    assert.equal(p2.status, 'dead');
+    assert.equal(p1.killStreak, 1);
+    const lootEv = r.events.find((e) => e.kind === 'loot_drop');
+    assert.ok(lootEv && lootEv.count >= 1 && lootEv.count <= 3, `KO dropped ${lootEv?.count} loot items`);
+    const instantPickups = r.events.filter((e) => e.kind === 'pickup' && e.id === 'p1').length;
+    assert.equal(r.items.length + instantPickups, lootEv.count, 'All dropped loot items accounted for (on arena + instant killer pickup)');
+
+    // KO #2 within 9s -> Double Kill killstreak event!
+    r.events = [];
+    p3.status = 'trapped'; p3.trapTimer = 4.0; p3.x = 2.6; p3.y = 5.5;
+    Engine.tick(r, Engine.DT);
+    assert.equal(p3.status, 'dead');
+    assert.equal(p1.killStreak, 2, '2nd rapid KO increments killStreak to 2');
+    const ks2 = r.events.find((e) => e.kind === 'killstreak' && e.id === 'p1');
+    assert.ok(ks2 && ks2.count === 2, 'killstreak event emitted with count=2');
+
+    // KO #3 within 9s -> Triple Kill!
+    r.events = [];
+    p4.status = 'trapped'; p4.trapTimer = 4.0; p4.x = 2.6; p4.y = 5.5;
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.killStreak, 3, '3rd rapid KO increments killStreak to 3');
+    const ks3 = r.events.find((e) => e.kind === 'killstreak' && e.id === 'p1');
+    assert.ok(ks3 && ks3.count === 3, 'killstreak event emitted with count=3');
+  }
+
+  // 5. Quick Emote (triggerEmote + 1.2s anti-spam + trapped SOS allowed + prototype key guard)
+  {
+    const { r, p1 } = makeItemLab(1514);
+    assert.equal(Engine.triggerEmote(r, 'p1', 'toString'), false, 'Prototype key rejected cleanly');
+    p1.status = 'trapped'; p1.trapTimer = 4.0;
+    r.events = [];
+    assert.equal(Engine.triggerEmote(r, 'p1', 'sos'), true, 'Trapped player can trigger SOS emote');
+    assert.equal(p1.emoteId, 'sos');
+    assert.equal(p1.emoteTimer, 2.5);
+    assert.ok(r.events.some((e) => e.kind === 'emote' && e.id === 'p1' && e.emoteId === 'sos'));
+    assert.equal(Engine.triggerEmote(r, 'p1', 'haha'), false, 'Emote anti-spam blocks rapid repeat within 1.2s');
+    for (let i = 0; i < 80; i++) Engine.tick(r, Engine.DT); // > 1.3s
+    assert.equal(Engine.triggerEmote(r, 'p1', 'gg'), true, 'Emote allowed again after 1.2s cooldown');
+  }
+});
+
+test('v15.0 All 4 Hogwarts Bosses (basilisk, dementor, horntail, voldemort): HP, Phase 2, unique attacks, bossDamage & rescues', () => {
+  assert.equal(BOSSES.length, 4);
+  assert.equal(Object.getPrototypeOf(BOSS_BY_ID), null, 'BOSS_BY_ID uses null prototype');
+  assert.equal(getDefaultBossForMap(3), 'basilisk');
+  assert.equal(getDefaultBossForMap(4), 'dementor');
+  assert.equal(getDefaultBossForMap(5), 'dementor');
+  assert.equal(getDefaultBossForMap(0), 'horntail');
+  assert.equal(getDefaultBossForMap(6), 'horntail');
+  assert.equal(getDefaultBossForMap(1), 'voldemort');
+  assert.equal(getDefaultBossForMap(2), 'voldemort');
+  assert.equal(getDefaultBossForMap(7), 'voldemort');
+
+  const expectedHp = { basilisk: 24, dementor: 26, horntail: 28, voldemort: 32 };
+
+  // 1. Verify each boss HP, Phase 2 transition <= 50% HP, and bossDamage tracking
+  for (const [bossId, hp] of Object.entries(expectedHp)) {
+    const r = Engine.createBoomRoom({ mode: 'boss', mapIndex: 3, bossId, seed: 1520 });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.startMatch(r, { mode: 'boss', mapIndex: 3, bossId });
+    r.status = 'playing';
+    assert.equal(r.boss.bossId, bossId);
+    assert.equal(r.boss.maxHp, hp, `${bossId} maxHp === ${hp}`);
+    assert.equal(r.boss.hp, hp);
+    assert.equal(r.boss.phase, 1);
+
+    // Drop boss right across 50% HP threshold via player splash -> increments bossDamage & fires boss_phase2 once!
+    const p1 = r.players.find((q) => q.id === 'p1');
+    r.boss.hp = Math.floor(hp * 0.5) + 1;
+    r.boss.hitCooldown = 0;
+    r.events = [];
+    r.splashes.push({ x: Math.floor(r.boss.x), y: Math.floor(r.boss.y), kind: 'center', timer: 0.4, ownerId: 'p1', team: 0, isBoss: false });
+    Engine.tick(r, Engine.DT);
+    assert.equal(p1.bossDamage, 1, `${bossId} hit incremented p1.bossDamage`);
+    assert.equal(r.boss.phase, 2, `${bossId} entered Phase 2 at <= 50% HP`);
+    assert.equal(r.boss.enraged, true);
+    assert.equal(r.events.filter((e) => e.kind === 'boss_phase2' && e.bossId === bossId).length, 1, `${bossId} emitted boss_phase2 once`);
+  }
+
+  // 2. Dementor: Frost mist spawns ICE_FLOOR + chills nearby players (-28% speed) + Phase 2 blink telegraph (0.65s)
+  {
+    const r = Engine.createBoomRoom({ mode: 'boss', mapIndex: 3, bossId: 'dementor', seed: 1521 });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.startMatch(r, { mode: 'boss', mapIndex: 3, bossId: 'dementor' });
+    r.status = 'playing';
+    for (const q of r.players) { if (q.id !== 'p1') q.status = 'dead'; }
+    const p1 = r.players.find((q) => q.id === 'p1');
+    r.boss.x = 7.5; r.boss.y = 6.5; r.boss.attackTimer = 0.01;
+    p1.x = 5.5; p1.y = 6.5; p1.invulnTimer = 5;
+    Engine.tick(r, Engine.DT);
+    assert.ok(Array.from(r.grid).includes(TILE.ICE_FLOOR), 'Dementor frost mist created ICE_FLOOR tiles');
+    assert.ok(p1.chillTimer > 2.0, `Dementor chilled player within 3.2 tiles (chillTimer=${p1.chillTimer.toFixed(2)})`);
+
+    // Phase 2 Frost Blink telegraph 0.65s -> teleports to new position
+    r.boss.hp = 10; r.boss.phase = 2; r.boss.specialTimer = 0.01; r.boss.attackTimer = 5;
+    const oldX = r.boss.x; const oldY = r.boss.y;
+    Engine.tick(r, Engine.DT);
+    const snapTel = Engine.getSnapshot(r, false);
+    assert.ok(snapTel.boss.telegraph && snapTel.boss.telegraph.teleportTo, 'Dementor Phase 2 exposes blink telegraph');
+    for (let i = 0; i < 45; i++) Engine.tick(r, Engine.DT);
+    assert.ok(Math.hypot(r.boss.x - oldX, r.boss.y - oldY) > 1.5, 'Dementor teleported after 0.65s blink telegraph');
+  }
+
+  // 3. Horntail: 0.7s flame lanes telegraph + direct flame splashes + spawns TILE.EXPLOSIVE safely (never on players)
+  {
+    const r = Engine.createBoomRoom({ mode: 'boss', mapIndex: 3, bossId: 'horntail', seed: 1522 });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.startMatch(r, { mode: 'boss', mapIndex: 3, bossId: 'horntail' });
+    r.status = 'playing';
+    for (const q of r.players) { if (q.id !== 'p1') q.status = 'dead'; }
+    const p1 = r.players.find((q) => q.id === 'p1');
+    p1.x = 1.5; p1.y = 1.5; p1.invulnTimer = 5;
+    r.boss.x = 7.5; r.boss.y = 6.5; r.boss.attackTimer = 0.01;
+    Engine.tick(r, Engine.DT);
+    const snapTel = Engine.getSnapshot(r, false);
+    assert.ok(snapTel.boss.telegraph && Array.isArray(snapTel.boss.telegraph.lanes) && snapTel.boss.telegraph.lanes.length >= 1, 'Horntail exposes boss.telegraph.lanes');
+    for (let i = 0; i < 48; i++) Engine.tick(r, Engine.DT);
+    assert.ok(r.splashes.some((s) => s.isBoss), 'Horntail fired direct flame lane splashes after 0.7s telegraph');
+    assert.ok(Array.from(r.grid).includes(TILE.EXPLOSIVE), 'Horntail spawned Weasley Explosive Barrels');
+    assert.notEqual(r.grid[Math.floor(p1.y) * r.gridW + Math.floor(p1.x)], TILE.EXPLOSIVE, 'Horntail never spawns barrel on player');
+  }
+
+  // 4. Voldemort: 0.7s teleport + Avada Kedavra cross telegraph + Phase 2 diagBlast dark bombs!
+  {
+    const r = Engine.createBoomRoom({ mode: 'boss', mapIndex: 3, bossId: 'voldemort', seed: 1523 });
+    Engine.addLobbyPlayer(r, { id: 'p1', name: 'Harry', charId: 'harry' });
+    Engine.startMatch(r, { mode: 'boss', mapIndex: 3, bossId: 'voldemort' });
+    r.status = 'playing';
+    for (const q of r.players) { if (q.id !== 'p1') q.status = 'dead'; }
+    const p1 = r.players.find((q) => q.id === 'p1');
+    p1.x = 1.5; p1.y = 1.5; p1.invulnTimer = 5;
+    r.boss.hp = 12; r.boss.phase = 2; r.boss.enraged = true; r.boss.attackTimer = 0.01;
+    Engine.tick(r, Engine.DT);
+    const snapTel = Engine.getSnapshot(r, false);
+    assert.ok(snapTel.boss.telegraph && snapTel.boss.telegraph.avadaCross, 'Voldemort exposes boss.telegraph.avadaCross');
+    for (let i = 0; i < 48; i++) Engine.tick(r, Engine.DT);
+    assert.ok(r.splashes.some((s) => s.isBoss), 'Voldemort fired Avada Kedavra cross blast');
+    assert.ok(r.bombs.some((b) => b.isBossBomb && b.diagBlast === true), 'Voldemort Phase 2 spawns 8-way diagBlast dark bombs');
+  }
+});
+
+test('v15.0 Online RFC 6455 WebSocket, /api/boom/emote, bossId settings & WS host failover', async () => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+  const post = async (urlPath, body) => {
+    const res = await fetch(base + urlPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return { status: res.status, data: await res.json() };
+  };
+
+  // Minimal RFC 6455 client helper built strictly on Node built-ins (http + crypto)
+  const makeClientFrame = (opcode, payloadBuf) => {
+    const buf = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(payloadBuf);
+    const len = buf.length;
+    const mask = crypto.randomBytes(4);
+    let header;
+    if (len < 126) {
+      header = Buffer.allocUnsafe(2);
+      header[0] = 0x80 | (opcode & 0x0f);
+      header[1] = 0x80 | len;
+    } else if (len < 65536) {
+      header = Buffer.allocUnsafe(4);
+      header[0] = 0x80 | (opcode & 0x0f);
+      header[1] = 0x80 | 126;
+      header.writeUInt16BE(len, 2);
+    } else {
+      header = Buffer.allocUnsafe(10);
+      header[0] = 0x80 | (opcode & 0x0f);
+      header[1] = 0x80 | 127;
+      header.writeBigUInt64BE(BigInt(len), 2);
+    }
+    const masked = Buffer.allocUnsafe(len);
+    for (let i = 0; i < len; i++) masked[i] = buf[i] ^ mask[i & 3];
+    return Buffer.concat([header, mask, masked]);
+  };
+
+  const connectWs = (urlPath) => new Promise((resolve, reject) => {
+    const key = crypto.randomBytes(16).toString('base64');
+    const expectedAccept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
+    const req = http.request({
+      host: '127.0.0.1',
+      port,
+      path: urlPath,
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': key,
+        'Sec-WebSocket-Version': '13'
+      }
+    });
+    req.on('upgrade', (res, socket, head) => {
+      if (res.headers['sec-websocket-accept'] !== expectedAccept) {
+        socket.destroy();
+        return reject(new Error('Invalid Sec-WebSocket-Accept'));
+      }
+      const frames = [];
+      const waiters = [];
+      let rawBuf = Buffer.alloc(0);
+
+      const feed = (chunk) => {
+        if (!chunk || !chunk.length) return;
+        rawBuf = rawBuf.length ? Buffer.concat([rawBuf, chunk]) : Buffer.from(chunk);
+        while (rawBuf.length >= 2) {
+          const opcode = rawBuf[0] & 0x0f;
+          let len = rawBuf[1] & 0x7f;
+          let off = 2;
+          if (len === 126) {
+            if (rawBuf.length < 4) break;
+            len = rawBuf.readUInt16BE(2);
+            off = 4;
+          } else if (len === 127) {
+            if (rawBuf.length < 10) break;
+            len = rawBuf.readUInt32BE(6);
+            off = 10;
+          }
+          if (rawBuf.length < off + len) break;
+          const payload = Buffer.from(rawBuf.subarray(off, off + len));
+          rawBuf = rawBuf.subarray(off + len);
+          const frame = { opcode, payload, text: opcode === 0x1 ? payload.toString('utf8') : null };
+          const idx = waiters.findIndex((w) => w.pred(frame));
+          if (idx >= 0) {
+            const w = waiters.splice(idx, 1)[0];
+            clearTimeout(w.timer);
+            w.resolve(frame);
+          } else {
+            frames.push(frame);
+          }
+        }
+      };
+
+      socket.on('data', feed);
+      if (head && head.length) feed(head);
+
+      const waitForFrame = (pred, timeoutMs = 2000) => {
+        const idx = frames.findIndex(pred);
+        if (idx >= 0) return Promise.resolve(frames.splice(idx, 1)[0]);
+        return new Promise((resW, rejW) => {
+          const timer = setTimeout(() => rejW(new Error('WS frame timeout')), timeoutMs);
+          waiters.push({ pred, resolve: resW, timer });
+        });
+      };
+
+      resolve({
+        socket,
+        sendJson: (obj) => socket.write(makeClientFrame(0x1, Buffer.from(JSON.stringify(obj), 'utf8'))),
+        sendRawFrame: (op, buf) => socket.write(makeClientFrame(op, buf)),
+        waitForFrame,
+        close: () => {
+          try { socket.write(makeClientFrame(0x8, Buffer.alloc(0))); } catch (_) {}
+          socket.destroy();
+        }
+      });
+    });
+    req.on('response', (res) => reject(new Error(`Unexpected HTTP ${res.statusCode}`)));
+    req.on('error', reject);
+    req.end();
+  });
+
+  const openSockets = [];
+  try {
+    // 1. Create Boss room with custom bossId, verify /api/boom/rooms & /api/boom/settings bossId switching
+    const created = await post('/api/boom/create', {
+      name: 'WsHost', charId: 'harry', mode: 'boss', mapIndex: 3, bossId: 'horntail'
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.data.bossId, 'horntail', '/api/boom/create accepted bossId=horntail');
+    assert.equal(created.data.snapshot.bossId, 'horntail');
+
+    const listed1 = await (await fetch(base + '/api/boom/rooms')).json();
+    assert.equal(listed1.find((r) => r.code === created.data.code)?.bossId, 'horntail', '/api/boom/rooms reports bossId');
+
+    const setBoss = await post('/api/boom/settings', {
+      code: created.data.code, id: created.data.id, token: created.data.token, mode: 'boss', mapIndex: 3, bossId: 'voldemort'
+    });
+    assert.equal(setBoss.status, 200);
+    assert.equal(setBoss.data.bossId, 'voldemort', '/api/boom/settings switched bossId to voldemort');
+
+    const guest = await post('/api/boom/join', { code: created.data.code, name: 'WsGuest', charId: 'hermione' });
+    assert.equal(guest.status, 200);
+    assert.equal(guest.data.bossId, 'voldemort');
+
+    // 2. Reject unauthenticated WS upgrade with HTTP 403
+    await assert.rejects(
+      connectWs(`/api/boom/ws?code=${created.data.code}&id=${created.data.id}&token=bad-token`),
+      /HTTP 403/,
+      'Invalid WS token rejected with 403'
+    );
+
+    // 3. Connect both Host and Guest over RFC 6455 WebSocket & verify initial snapshot
+    const wsHost = await connectWs(`/api/boom/ws?code=${created.data.code}&id=${created.data.id}&token=${created.data.token}`);
+    openSockets.push(wsHost);
+    const snap1Frame = await wsHost.waitForFrame((f) => f.opcode === 0x1 && f.text.includes('"code"'));
+    const snap1 = JSON.parse(snap1Frame.text);
+    assert.equal(snap1.code, created.data.code);
+    assert.equal(snap1.bossId, 'voldemort');
+
+    const wsGuest = await connectWs(`/api/boom/ws?code=${created.data.code}&id=${guest.data.id}&token=${guest.data.token}`);
+    openSockets.push(wsGuest);
+    await wsGuest.waitForFrame((f) => f.opcode === 0x1 && f.text.includes('"code"'));
+    assert.equal(boomSockets.has(created.data.id), true);
+    assert.equal(boomSockets.has(guest.data.id), true);
+
+    // 4. Test JSON ping -> pong AND RFC 6455 control Ping (0x9) -> Pong (0xA)
+    wsHost.sendJson({ type: 'ping', ts: 12345 });
+    const pongJsonFrame = await wsHost.waitForFrame((f) => f.opcode === 0x1 && f.text.includes('"pong"'));
+    const pongMsg = JSON.parse(pongJsonFrame.text);
+    assert.equal(pongMsg.type, 'pong');
+    assert.equal(pongMsg.ts, 12345);
+    assert.equal(typeof pongMsg.serverTime, 'number');
+
+    wsHost.sendRawFrame(0x9, Buffer.from('hb-v15'));
+    const pongCtrl = await wsHost.waitForFrame((f) => f.opcode === 0xA);
+    assert.equal(pongCtrl.payload.toString('utf8'), 'hb-v15', 'RFC 6455 Ping(0x9) echoed via Pong(0xA)');
+
+    // 5. Start match -> verify boss is Voldemort (32 HP), test WS input + WS emote + POST /api/boom/emote!
+    const started = await post('/api/boom/start', { code: created.data.code, id: created.data.id, token: created.data.token });
+    assert.equal(started.status, 200);
+    const activeRoom = boomRooms.get(created.data.code);
+    assert.equal(activeRoom.boss.bossId, 'voldemort');
+    assert.equal(activeRoom.boss.maxHp, 32);
+    activeRoom.status = 'playing';
+
+    wsHost.sendJson({ type: 'input', input: { right: true, ultimate: true, remote: true, throwBomb: true } });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const hostMp = activeRoom.players.find((p) => p.id === created.data.id);
+    assert.equal(hostMp.input.right, true, 'WS input applied to player');
+    assert.equal(hostMp.input.ultimate, true, 'WS input sanitized ultimate');
+    assert.equal(hostMp.input.remote, true, 'WS input sanitized remote');
+    assert.equal(hostMp.input.throwBomb, true, 'WS input sanitized throwBomb');
+
+    wsHost.sendJson({ type: 'emote', emoteId: 'gg' });
+    const emoteFrame = await wsGuest.waitForFrame((f) => f.opcode === 0x1 && f.text.includes('"kind":"emote"'));
+    const emoteSnap = JSON.parse(emoteFrame.text);
+    assert.ok(emoteSnap.events.some((e) => e.kind === 'emote' && e.emoteId === 'gg' && e.id === created.data.id), 'WS emote broadcast to guest');
+
+    // HTTP POST /api/boom/emote (valid + invalid)
+    const badEmote = await post('/api/boom/emote', { code: created.data.code, id: guest.data.id, token: guest.data.token, emoteId: 'invalid_emote' });
+    assert.equal(badEmote.status, 400, 'Invalid emoteId rejected with 400');
+    const okEmote = await post('/api/boom/emote', { code: created.data.code, id: guest.data.id, token: guest.data.token, emoteId: 'sos' });
+    assert.equal(okEmote.status, 200);
+    assert.equal(okEmote.data.ok, true, 'POST /api/boom/emote triggered sos');
+
+    // 6. Verify PWA routes (/manifest.webmanifest & /sw.js)
+    const manifestRes = await fetch(base + '/manifest.webmanifest');
+    assert.equal(manifestRes.status, 200, 'GET /manifest.webmanifest returns 200');
+    assert.match(manifestRes.headers.get('content-type') || '', /application\/manifest\+json/);
+    const manifestData = await manifestRes.json();
+    assert.equal(manifestData.name, 'HOGWARTS BOOM ONLINE');
+
+    const swRes = await fetch(base + '/sw.js');
+    assert.equal(swRes.status, 200, 'GET /sw.js returns 200');
+    assert.match(swRes.headers.get('content-type') || '', /text\/javascript/);
+    assert.equal(swRes.headers.get('service-worker-allowed'), '/');
+    assert.match(swRes.headers.get('cache-control') || '', /no-store/);
+
+    // 7. Oversized payload (> 8192 bytes) safely triggers Close 1009 & host failover transfers host to guest!
+    wsHost.sendRawFrame(0x1, Buffer.alloc(9000, 0x41));
+    const closeFrame = await wsHost.waitForFrame((f) => f.opcode === 0x8);
+    assert.equal(closeFrame.payload.readUInt16BE(0), 1009, 'Oversized WS frame closed with RFC 6455 status 1009');
+    wsHost.close();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(activeRoom.host, guest.data.id, 'Host transferred cleanly to connected WS guest on disconnect');
+
+    wsGuest.close();
+    await post('/api/boom/leave', { code: created.data.code, id: created.data.id, token: created.data.token });
+    await post('/api/boom/leave', { code: created.data.code, id: guest.data.id, token: guest.data.token });
+    assert.equal(boomRooms.has(created.data.code), false, 'Room cleaned up cleanly');
+  } finally {
+    for (const ws of openSockets) ws.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

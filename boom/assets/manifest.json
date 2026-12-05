@@ -1,0 +1,2499 @@
+{
+  "version": "15.0.0",
+  "sprites": {
+    "char.harry.front": {
+      "path": "/assets/chars/harry_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.back": {
+      "path": "/assets/chars/harry_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.side": {
+      "path": "/assets/chars/harry_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.trapped": {
+      "path": "/assets/chars/harry_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.harry.portrait": {
+      "path": "/assets/portraits/harry.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.hermione.front": {
+      "path": "/assets/chars/hermione_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.back": {
+      "path": "/assets/chars/hermione_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.side": {
+      "path": "/assets/chars/hermione_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.trapped": {
+      "path": "/assets/chars/hermione_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.hermione.portrait": {
+      "path": "/assets/portraits/hermione.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.ron.front": {
+      "path": "/assets/chars/ron_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.back": {
+      "path": "/assets/chars/ron_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.side": {
+      "path": "/assets/chars/ron_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.trapped": {
+      "path": "/assets/chars/ron_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.ron.portrait": {
+      "path": "/assets/portraits/ron.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.draco.front": {
+      "path": "/assets/chars/draco_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.back": {
+      "path": "/assets/chars/draco_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.side": {
+      "path": "/assets/chars/draco_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.trapped": {
+      "path": "/assets/chars/draco_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.draco.portrait": {
+      "path": "/assets/portraits/draco.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.luna.front": {
+      "path": "/assets/chars/luna_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.back": {
+      "path": "/assets/chars/luna_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.side": {
+      "path": "/assets/chars/luna_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.trapped": {
+      "path": "/assets/chars/luna_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.luna.portrait": {
+      "path": "/assets/portraits/luna.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.hagrid.front": {
+      "path": "/assets/chars/hagrid_front.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.back": {
+      "path": "/assets/chars/hagrid_back.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.side": {
+      "path": "/assets/chars/hagrid_side.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.trapped": {
+      "path": "/assets/chars/hagrid_trapped.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "center"
+    },
+    "char.hagrid.portrait": {
+      "path": "/assets/portraits/hagrid.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "tile.village.solid0": {
+      "path": "/assets/tiles/village_house_red.png",
+      "w": 96,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.village.solid1": {
+      "path": "/assets/tiles/village_house_yellow.png",
+      "w": 96,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.village.solid2": {
+      "path": "/assets/tiles/village_house_blue.png",
+      "w": 96,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.village.tree": {
+      "path": "/assets/tiles/village_tree.png",
+      "w": 88,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.village.soft0": {
+      "path": "/assets/tiles/village_brick.png",
+      "w": 84,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "tile.village.soft1": {
+      "path": "/assets/tiles/village_crate.png",
+      "w": 84,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "tile.village.softAlt": {
+      "path": "/assets/tiles/village_pumpkin.png",
+      "w": 84,
+      "h": 90,
+      "anchor": "bottom"
+    },
+    "tile.village.bush0": {
+      "path": "/assets/tiles/village_bush.png",
+      "w": 88,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "tile.diagon.solid0": {
+      "path": "/assets/tiles/diagon_ollivanders.png",
+      "w": 96,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.diagon.solid1": {
+      "path": "/assets/tiles/diagon_weasley.png",
+      "w": 96,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.diagon.soft0": {
+      "path": "/assets/tiles/diagon_trunk.png",
+      "w": 84,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "tile.diagon.softAlt": {
+      "path": "/assets/tiles/diagon_gift.png",
+      "w": 84,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "tile.dungeon.solid0": {
+      "path": "/assets/tiles/dungeon_pillar.png",
+      "w": 88,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.dungeon.soft0": {
+      "path": "/assets/tiles/dungeon_cauldron.png",
+      "w": 84,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "tile.dungeon.softAlt": {
+      "path": "/assets/tiles/dungeon_potions.png",
+      "w": 84,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "tile.dungeon.floo": {
+      "path": "/assets/tiles/dungeon_floo.png",
+      "w": 92,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "tile.greathall.solid0": {
+      "path": "/assets/tiles/greathall_pillar.png",
+      "w": 88,
+      "h": 118,
+      "anchor": "bottom"
+    },
+    "tile.greathall.soft0": {
+      "path": "/assets/tiles/greathall_crate.png",
+      "w": 84,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "tile.greathall.softAlt": {
+      "path": "/assets/tiles/greathall_chest.png",
+      "w": 86,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "tile.greathall.medallion": {
+      "path": "/assets/tiles/greathall_crest.png",
+      "w": 240,
+      "h": 240,
+      "anchor": "center"
+    },
+    "tile.village.bush1": {
+      "path": "/assets/tiles/village_hedge.png",
+      "w": 86,
+      "h": 88,
+      "anchor": "bottom"
+    },
+    "tile.village.fence": {
+      "path": "/assets/tiles/village_fence.png",
+      "w": 160,
+      "h": 48,
+      "anchor": "bottom"
+    },
+    "tile.village.bannerRed": {
+      "path": "/assets/tiles/village_banner_red.png",
+      "w": 64,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "tile.village.bannerBlue": {
+      "path": "/assets/tiles/village_banner_blue.png",
+      "w": 64,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "mount.owl.side": {
+      "path": "/assets/mounts/owl_side.png",
+      "w": 128,
+      "h": 96,
+      "anchor": "center"
+    },
+    "mount.broom.side": {
+      "path": "/assets/mounts/broom_side.png",
+      "w": 136,
+      "h": 80,
+      "anchor": "center"
+    },
+    "mount.niffler.side": {
+      "path": "/assets/mounts/niffler_side.png",
+      "w": 120,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "mount.owl.front": {
+      "path": "/assets/mounts/owl_front.png",
+      "w": 128,
+      "h": 96,
+      "anchor": "center"
+    },
+    "mount.broom.front": {
+      "path": "/assets/mounts/broom_front.png",
+      "w": 128,
+      "h": 88,
+      "anchor": "center"
+    },
+    "mount.niffler.front": {
+      "path": "/assets/mounts/niffler_front.png",
+      "w": 116,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "boss.basilisk.normal": {
+      "path": "/assets/boss/basilisk_normal.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "boss.basilisk.telegraph": {
+      "path": "/assets/boss/basilisk_telegraph.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "boss.basilisk.enraged": {
+      "path": "/assets/boss/basilisk_enraged.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "bomb.water": {
+      "path": "/assets/items/bomb_water.png",
+      "w": 92,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "bomb.boss": {
+      "path": "/assets/items/bomb_boss.png",
+      "w": 92,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "item.bomb": {
+      "path": "/assets/items/item_bomb.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.power": {
+      "path": "/assets/items/item_power.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.max_power": {
+      "path": "/assets/items/item_max_power.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.speed": {
+      "path": "/assets/items/item_speed.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.kick": {
+      "path": "/assets/items/item_kick.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.needle": {
+      "path": "/assets/items/item_needle.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.dart": {
+      "path": "/assets/items/item_dart.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.mount": {
+      "path": "/assets/items/item_mount.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "char.harry.front_a": {
+      "path": "/assets/chars/harry_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.front_b": {
+      "path": "/assets/chars/harry_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.side_b": {
+      "path": "/assets/chars/harry_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.back_b": {
+      "path": "/assets/chars/harry_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.victory": {
+      "path": "/assets/chars/harry_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.hermione.front_a": {
+      "path": "/assets/chars/hermione_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.front_b": {
+      "path": "/assets/chars/hermione_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.side_b": {
+      "path": "/assets/chars/hermione_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.back_b": {
+      "path": "/assets/chars/hermione_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.victory": {
+      "path": "/assets/chars/hermione_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.ron.front_a": {
+      "path": "/assets/chars/ron_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.front_b": {
+      "path": "/assets/chars/ron_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.side_b": {
+      "path": "/assets/chars/ron_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.back_b": {
+      "path": "/assets/chars/ron_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.victory": {
+      "path": "/assets/chars/ron_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.draco.front_a": {
+      "path": "/assets/chars/draco_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.front_b": {
+      "path": "/assets/chars/draco_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.side_b": {
+      "path": "/assets/chars/draco_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.back_b": {
+      "path": "/assets/chars/draco_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.victory": {
+      "path": "/assets/chars/draco_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.luna.front_a": {
+      "path": "/assets/chars/luna_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.front_b": {
+      "path": "/assets/chars/luna_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.side_b": {
+      "path": "/assets/chars/luna_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.back_b": {
+      "path": "/assets/chars/luna_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.victory": {
+      "path": "/assets/chars/luna_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.hagrid.front_a": {
+      "path": "/assets/chars/hagrid_front_a.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.front_b": {
+      "path": "/assets/chars/hagrid_front_b.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.side_b": {
+      "path": "/assets/chars/hagrid_side_b.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.back_b": {
+      "path": "/assets/chars/hagrid_back_b.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.victory": {
+      "path": "/assets/chars/hagrid_victory.png",
+      "w": 144,
+      "h": 156,
+      "anchor": "bottom"
+    },
+    "mount.owl.side_down": {
+      "path": "/assets/mounts/owl_side_down.png",
+      "w": 128,
+      "h": 96,
+      "anchor": "center"
+    },
+    "mount.owl.front_down": {
+      "path": "/assets/mounts/owl_front_down.png",
+      "w": 128,
+      "h": 96,
+      "anchor": "center"
+    },
+    "mount.niffler.side_b": {
+      "path": "/assets/mounts/niffler_side_b.png",
+      "w": 120,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "mount.niffler.front_b": {
+      "path": "/assets/mounts/niffler_front_b.png",
+      "w": 116,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "fx.snitch.up": {
+      "path": "/assets/fx/snitch_up.png",
+      "w": 84,
+      "h": 72,
+      "anchor": "center"
+    },
+    "fx.snitch.down": {
+      "path": "/assets/fx/snitch_down.png",
+      "w": 84,
+      "h": 72,
+      "anchor": "center"
+    },
+    "wall.reinforced": {
+      "path": "/assets/walls/wall_reinforced.png",
+      "w": 88,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "wall.reinforced_cracked": {
+      "path": "/assets/walls/wall_reinforced_cracked.png",
+      "w": 88,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "wall.explosive": {
+      "path": "/assets/walls/wall_explosive.png",
+      "w": 86,
+      "h": 100,
+      "anchor": "bottom"
+    },
+    "wall.ice": {
+      "path": "/assets/walls/wall_ice.png",
+      "w": 86,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "wall.magic": {
+      "path": "/assets/walls/wall_magic.png",
+      "w": 90,
+      "h": 98,
+      "anchor": "bottom"
+    },
+    "wall.bumper": {
+      "path": "/assets/walls/wall_bumper.png",
+      "w": 88,
+      "h": 98,
+      "anchor": "bottom"
+    },
+    "tile.maze.trophy": {
+      "path": "/assets/tiles/maze_trophy.png",
+      "w": 96,
+      "h": 124,
+      "anchor": "bottom"
+    },
+    "tile.stadium.hoop": {
+      "path": "/assets/tiles/stadium_hoop.png",
+      "w": 88,
+      "h": 124,
+      "anchor": "bottom"
+    },
+    "tile.hogsmeade.solid0": {
+      "path": "/assets/tiles/hogsmeade_inn.png",
+      "w": 96,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.hogsmeade.solid1": {
+      "path": "/assets/tiles/hogsmeade_honeydukes.png",
+      "w": 96,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.hogsmeade.tree": {
+      "path": "/assets/tiles/hogsmeade_pine.png",
+      "w": 88,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.hogsmeade.soft0": {
+      "path": "/assets/tiles/hogsmeade_barrel.png",
+      "w": 84,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "tile.hogsmeade.soft1": {
+      "path": "/assets/tiles/hogsmeade_crate.png",
+      "w": 84,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "tile.hogsmeade.softAlt": {
+      "path": "/assets/tiles/hogsmeade_snowman.png",
+      "w": 88,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "tile.hogsmeade.bush0": {
+      "path": "/assets/tiles/hogsmeade_bush.png",
+      "w": 88,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "tile.hogsmeade.fence": {
+      "path": "/assets/tiles/hogsmeade_fence.png",
+      "w": 160,
+      "h": 54,
+      "anchor": "bottom"
+    },
+    "tile.forest.solid0": {
+      "path": "/assets/tiles/forest_willow.png",
+      "w": 98,
+      "h": 118,
+      "anchor": "bottom"
+    },
+    "tile.forest.softAlt": {
+      "path": "/assets/tiles/forest_mushroom.png",
+      "w": 86,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "tile.forest.soft0": {
+      "path": "/assets/tiles/forest_boulder.png",
+      "w": 84,
+      "h": 92,
+      "anchor": "bottom"
+    },
+    "tile.forest.bush0": {
+      "path": "/assets/tiles/forest_bush.png",
+      "w": 88,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "tile.stadium.solid0": {
+      "path": "/assets/tiles/stadium_stand.png",
+      "w": 96,
+      "h": 116,
+      "anchor": "bottom"
+    },
+    "tile.stadium.soft0": {
+      "path": "/assets/tiles/stadium_chest.png",
+      "w": 86,
+      "h": 94,
+      "anchor": "bottom"
+    },
+    "tile.maze.solid0": {
+      "path": "/assets/tiles/maze_hedge_wall.png",
+      "w": 92,
+      "h": 100,
+      "anchor": "bottom"
+    },
+    "tile.maze.soft0": {
+      "path": "/assets/tiles/maze_urn.png",
+      "w": 86,
+      "h": 98,
+      "anchor": "bottom"
+    },
+    "char.harry.back_a": {
+      "path": "/assets/chars/harry_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.side_a": {
+      "path": "/assets/chars/harry_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.harry.side_pass": {
+      "path": "/assets/chars/harry_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.back_a": {
+      "path": "/assets/chars/hermione_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.side_a": {
+      "path": "/assets/chars/hermione_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hermione.side_pass": {
+      "path": "/assets/chars/hermione_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.back_a": {
+      "path": "/assets/chars/ron_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.side_a": {
+      "path": "/assets/chars/ron_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ron.side_pass": {
+      "path": "/assets/chars/ron_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.back_a": {
+      "path": "/assets/chars/draco_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.side_a": {
+      "path": "/assets/chars/draco_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.draco.side_pass": {
+      "path": "/assets/chars/draco_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.back_a": {
+      "path": "/assets/chars/luna_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.side_a": {
+      "path": "/assets/chars/luna_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.luna.side_pass": {
+      "path": "/assets/chars/luna_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.back_a": {
+      "path": "/assets/chars/hagrid_back_a.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.side_a": {
+      "path": "/assets/chars/hagrid_side_a.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.hagrid.side_pass": {
+      "path": "/assets/chars/hagrid_side_pass.png",
+      "w": 152,
+      "h": 160,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "mount.owl.back": {
+      "path": "/assets/mounts/owl_back.png",
+      "w": 128,
+      "h": 96,
+      "anchor": "center"
+    },
+    "mount.owl.back_down": {
+      "path": "/assets/mounts/owl_back_down.png",
+      "w": 128,
+      "h": 96,
+      "anchor": "center"
+    },
+    "mount.broom.back": {
+      "path": "/assets/mounts/broom_back.png",
+      "w": 128,
+      "h": 88,
+      "anchor": "center"
+    },
+    "mount.niffler.front_a": {
+      "path": "/assets/mounts/niffler_front_a.png",
+      "w": 116,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "mount.niffler.back": {
+      "path": "/assets/mounts/niffler_back.png",
+      "w": 116,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "mount.niffler.back_a": {
+      "path": "/assets/mounts/niffler_back_a.png",
+      "w": 116,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "mount.niffler.back_b": {
+      "path": "/assets/mounts/niffler_back_b.png",
+      "w": 116,
+      "h": 96,
+      "anchor": "bottom"
+    },
+    "char.neville.front": {
+      "path": "/assets/chars/neville_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.front_a": {
+      "path": "/assets/chars/neville_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.front_b": {
+      "path": "/assets/chars/neville_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.back": {
+      "path": "/assets/chars/neville_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.back_a": {
+      "path": "/assets/chars/neville_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.back_b": {
+      "path": "/assets/chars/neville_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.side": {
+      "path": "/assets/chars/neville_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.side_a": {
+      "path": "/assets/chars/neville_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.side_pass": {
+      "path": "/assets/chars/neville_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.side_b": {
+      "path": "/assets/chars/neville_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.neville.victory": {
+      "path": "/assets/chars/neville_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.neville.trapped": {
+      "path": "/assets/chars/neville_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.neville.portrait": {
+      "path": "/assets/chars/neville_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.ginny.front": {
+      "path": "/assets/chars/ginny_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.front_a": {
+      "path": "/assets/chars/ginny_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.front_b": {
+      "path": "/assets/chars/ginny_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.back": {
+      "path": "/assets/chars/ginny_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.back_a": {
+      "path": "/assets/chars/ginny_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.back_b": {
+      "path": "/assets/chars/ginny_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.side": {
+      "path": "/assets/chars/ginny_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.side_a": {
+      "path": "/assets/chars/ginny_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.side_pass": {
+      "path": "/assets/chars/ginny_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.side_b": {
+      "path": "/assets/chars/ginny_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.ginny.victory": {
+      "path": "/assets/chars/ginny_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.ginny.trapped": {
+      "path": "/assets/chars/ginny_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.ginny.portrait": {
+      "path": "/assets/chars/ginny_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.cedric.front": {
+      "path": "/assets/chars/cedric_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.front_a": {
+      "path": "/assets/chars/cedric_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.front_b": {
+      "path": "/assets/chars/cedric_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.back": {
+      "path": "/assets/chars/cedric_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.back_a": {
+      "path": "/assets/chars/cedric_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.back_b": {
+      "path": "/assets/chars/cedric_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.side": {
+      "path": "/assets/chars/cedric_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.side_a": {
+      "path": "/assets/chars/cedric_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.side_pass": {
+      "path": "/assets/chars/cedric_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.side_b": {
+      "path": "/assets/chars/cedric_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cedric.victory": {
+      "path": "/assets/chars/cedric_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.cedric.trapped": {
+      "path": "/assets/chars/cedric_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.cedric.portrait": {
+      "path": "/assets/chars/cedric_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.cho.front": {
+      "path": "/assets/chars/cho_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.front_a": {
+      "path": "/assets/chars/cho_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.front_b": {
+      "path": "/assets/chars/cho_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.back": {
+      "path": "/assets/chars/cho_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.back_a": {
+      "path": "/assets/chars/cho_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.back_b": {
+      "path": "/assets/chars/cho_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.side": {
+      "path": "/assets/chars/cho_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.side_a": {
+      "path": "/assets/chars/cho_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.side_pass": {
+      "path": "/assets/chars/cho_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.side_b": {
+      "path": "/assets/chars/cho_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.cho.victory": {
+      "path": "/assets/chars/cho_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.cho.trapped": {
+      "path": "/assets/chars/cho_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.cho.portrait": {
+      "path": "/assets/chars/cho_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.fred.front": {
+      "path": "/assets/chars/fred_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.front_a": {
+      "path": "/assets/chars/fred_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.front_b": {
+      "path": "/assets/chars/fred_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.back": {
+      "path": "/assets/chars/fred_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.back_a": {
+      "path": "/assets/chars/fred_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.back_b": {
+      "path": "/assets/chars/fred_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.side": {
+      "path": "/assets/chars/fred_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.side_a": {
+      "path": "/assets/chars/fred_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.side_pass": {
+      "path": "/assets/chars/fred_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.side_b": {
+      "path": "/assets/chars/fred_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.fred.victory": {
+      "path": "/assets/chars/fred_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.fred.trapped": {
+      "path": "/assets/chars/fred_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.fred.portrait": {
+      "path": "/assets/chars/fred_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.george.front": {
+      "path": "/assets/chars/george_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.front_a": {
+      "path": "/assets/chars/george_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.front_b": {
+      "path": "/assets/chars/george_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.back": {
+      "path": "/assets/chars/george_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.back_a": {
+      "path": "/assets/chars/george_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.back_b": {
+      "path": "/assets/chars/george_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.side": {
+      "path": "/assets/chars/george_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.side_a": {
+      "path": "/assets/chars/george_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.side_pass": {
+      "path": "/assets/chars/george_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.side_b": {
+      "path": "/assets/chars/george_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.george.victory": {
+      "path": "/assets/chars/george_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.george.trapped": {
+      "path": "/assets/chars/george_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.george.portrait": {
+      "path": "/assets/chars/george_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.dumbledore.front": {
+      "path": "/assets/chars/dumbledore_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.front_a": {
+      "path": "/assets/chars/dumbledore_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.front_b": {
+      "path": "/assets/chars/dumbledore_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.back": {
+      "path": "/assets/chars/dumbledore_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.back_a": {
+      "path": "/assets/chars/dumbledore_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.back_b": {
+      "path": "/assets/chars/dumbledore_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.side": {
+      "path": "/assets/chars/dumbledore_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.side_a": {
+      "path": "/assets/chars/dumbledore_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.side_pass": {
+      "path": "/assets/chars/dumbledore_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.side_b": {
+      "path": "/assets/chars/dumbledore_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dumbledore.victory": {
+      "path": "/assets/chars/dumbledore_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.dumbledore.trapped": {
+      "path": "/assets/chars/dumbledore_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.dumbledore.portrait": {
+      "path": "/assets/chars/dumbledore_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.snape.front": {
+      "path": "/assets/chars/snape_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.front_a": {
+      "path": "/assets/chars/snape_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.front_b": {
+      "path": "/assets/chars/snape_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.back": {
+      "path": "/assets/chars/snape_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.back_a": {
+      "path": "/assets/chars/snape_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.back_b": {
+      "path": "/assets/chars/snape_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.side": {
+      "path": "/assets/chars/snape_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.side_a": {
+      "path": "/assets/chars/snape_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.side_pass": {
+      "path": "/assets/chars/snape_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.side_b": {
+      "path": "/assets/chars/snape_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.snape.victory": {
+      "path": "/assets/chars/snape_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.snape.trapped": {
+      "path": "/assets/chars/snape_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.snape.portrait": {
+      "path": "/assets/chars/snape_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.mcgonagall.front": {
+      "path": "/assets/chars/mcgonagall_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.front_a": {
+      "path": "/assets/chars/mcgonagall_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.front_b": {
+      "path": "/assets/chars/mcgonagall_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.back": {
+      "path": "/assets/chars/mcgonagall_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.back_a": {
+      "path": "/assets/chars/mcgonagall_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.back_b": {
+      "path": "/assets/chars/mcgonagall_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.side": {
+      "path": "/assets/chars/mcgonagall_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.side_a": {
+      "path": "/assets/chars/mcgonagall_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.side_pass": {
+      "path": "/assets/chars/mcgonagall_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.side_b": {
+      "path": "/assets/chars/mcgonagall_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.mcgonagall.victory": {
+      "path": "/assets/chars/mcgonagall_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.mcgonagall.trapped": {
+      "path": "/assets/chars/mcgonagall_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.mcgonagall.portrait": {
+      "path": "/assets/chars/mcgonagall_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.dobby.front": {
+      "path": "/assets/chars/dobby_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.front_a": {
+      "path": "/assets/chars/dobby_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.front_b": {
+      "path": "/assets/chars/dobby_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.back": {
+      "path": "/assets/chars/dobby_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.back_a": {
+      "path": "/assets/chars/dobby_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.back_b": {
+      "path": "/assets/chars/dobby_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.side": {
+      "path": "/assets/chars/dobby_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.side_a": {
+      "path": "/assets/chars/dobby_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.side_pass": {
+      "path": "/assets/chars/dobby_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.side_b": {
+      "path": "/assets/chars/dobby_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.dobby.victory": {
+      "path": "/assets/chars/dobby_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.dobby.trapped": {
+      "path": "/assets/chars/dobby_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.dobby.portrait": {
+      "path": "/assets/chars/dobby_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.sirius.front": {
+      "path": "/assets/chars/sirius_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.front_a": {
+      "path": "/assets/chars/sirius_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.front_b": {
+      "path": "/assets/chars/sirius_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.back": {
+      "path": "/assets/chars/sirius_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.back_a": {
+      "path": "/assets/chars/sirius_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.back_b": {
+      "path": "/assets/chars/sirius_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.side": {
+      "path": "/assets/chars/sirius_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.side_a": {
+      "path": "/assets/chars/sirius_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.side_pass": {
+      "path": "/assets/chars/sirius_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.side_b": {
+      "path": "/assets/chars/sirius_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.sirius.victory": {
+      "path": "/assets/chars/sirius_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.sirius.trapped": {
+      "path": "/assets/chars/sirius_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.sirius.portrait": {
+      "path": "/assets/chars/sirius_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.tonks.front": {
+      "path": "/assets/chars/tonks_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.front_a": {
+      "path": "/assets/chars/tonks_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.front_b": {
+      "path": "/assets/chars/tonks_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.back": {
+      "path": "/assets/chars/tonks_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.back_a": {
+      "path": "/assets/chars/tonks_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.back_b": {
+      "path": "/assets/chars/tonks_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.side": {
+      "path": "/assets/chars/tonks_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.side_a": {
+      "path": "/assets/chars/tonks_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.side_pass": {
+      "path": "/assets/chars/tonks_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.side_b": {
+      "path": "/assets/chars/tonks_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.tonks.victory": {
+      "path": "/assets/chars/tonks_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.tonks.trapped": {
+      "path": "/assets/chars/tonks_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.tonks.portrait": {
+      "path": "/assets/chars/tonks_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.bellatrix.front": {
+      "path": "/assets/chars/bellatrix_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.front_a": {
+      "path": "/assets/chars/bellatrix_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.front_b": {
+      "path": "/assets/chars/bellatrix_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.back": {
+      "path": "/assets/chars/bellatrix_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.back_a": {
+      "path": "/assets/chars/bellatrix_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.back_b": {
+      "path": "/assets/chars/bellatrix_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.side": {
+      "path": "/assets/chars/bellatrix_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.side_a": {
+      "path": "/assets/chars/bellatrix_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.side_pass": {
+      "path": "/assets/chars/bellatrix_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.side_b": {
+      "path": "/assets/chars/bellatrix_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.bellatrix.victory": {
+      "path": "/assets/chars/bellatrix_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.bellatrix.trapped": {
+      "path": "/assets/chars/bellatrix_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.bellatrix.portrait": {
+      "path": "/assets/chars/bellatrix_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "char.newt.front": {
+      "path": "/assets/chars/newt_front.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.front_a": {
+      "path": "/assets/chars/newt_front_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.front_b": {
+      "path": "/assets/chars/newt_front_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.back": {
+      "path": "/assets/chars/newt_back.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.back_a": {
+      "path": "/assets/chars/newt_back_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.back_b": {
+      "path": "/assets/chars/newt_back_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.side": {
+      "path": "/assets/chars/newt_side.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.side_a": {
+      "path": "/assets/chars/newt_side_a.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.side_pass": {
+      "path": "/assets/chars/newt_side_pass.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.side_b": {
+      "path": "/assets/chars/newt_side_b.png",
+      "w": 144,
+      "h": 152,
+      "anchor": "bottom",
+      "canonical": true,
+      "groundPad": 4
+    },
+    "char.newt.victory": {
+      "path": "/assets/chars/newt_victory.png",
+      "w": 136,
+      "h": 152,
+      "anchor": "bottom"
+    },
+    "char.newt.trapped": {
+      "path": "/assets/chars/newt_trapped.png",
+      "w": 140,
+      "h": 144,
+      "anchor": "center"
+    },
+    "char.newt.portrait": {
+      "path": "/assets/chars/newt_portrait.png",
+      "w": 128,
+      "h": 128,
+      "anchor": "bottom"
+    },
+    "boss.dementor.normal": {
+      "path": "/assets/boss/dementor_normal.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "boss.dementor.enraged": {
+      "path": "/assets/boss/dementor_enraged.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "boss.horntail.normal": {
+      "path": "/assets/boss/horntail_normal.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "boss.horntail.enraged": {
+      "path": "/assets/boss/horntail_enraged.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "boss.voldemort.normal": {
+      "path": "/assets/boss/voldemort_normal.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "boss.voldemort.enraged": {
+      "path": "/assets/boss/voldemort_enraged.png",
+      "w": 288,
+      "h": 288,
+      "anchor": "bottom"
+    },
+    "item.glove": {
+      "path": "/assets/items/item_glove.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.shield": {
+      "path": "/assets/items/item_shield.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    },
+    "item.remote": {
+      "path": "/assets/items/item_remote.png",
+      "w": 80,
+      "h": 80,
+      "anchor": "center"
+    }
+  }
+}

@@ -2,167 +2,289 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const HogwartsEngine = require('./hogwarts-engine.cjs');
-const ClassicEngine = require('./engine.cjs');
-const RemakeEngine = require('./remake-engine.cjs');
-const PicoEngine = require('./pico-engine.cjs');
-const THREE_BUILD_DIR = path.dirname(require.resolve('three'));
+const BoomEngine = require('./boom/shared/boom-engine.mjs');
+const { BOSS_BY_ID, getDefaultBossForMap, EMOTE_BY_ID } = require('./boom/shared/catalog.mjs');
+const { MAPS } = require('./boom/shared/maps.mjs');
 
-const rooms = new Map();
-const streams = new Map();
+const boomRooms = new Map();
+const boomStreams = new Map();
+const boomSockets = new Map();
 const PORT = Number(process.env.PORT || 3017);
-
-function engineFor(room) {
-  if (room && room.edition === 'hogwarts') return HogwartsEngine;
-  if (room && room.edition === 'pico') return PicoEngine;
-  if (room && room.edition === 'remake') return RemakeEngine;
-  return ClassicEngine;
-}
+const VALID_MODES = new Set(['ffa', 'team', 'boss', 'royale']);
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const MAX_WS_PAYLOAD = 8192;
 
 const json = (res, status, value) => {
   res.writeHead(status, {
-    'Content-Type': 'application/json',
+    'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*'
   });
   res.end(JSON.stringify(value));
 };
 
-function push(r) {
-  const E = engineFor(r);
-  if (r.edition === 'hogwarts') {
-    // Per-player Anti-Cheat Fog-of-War & Secret Role filtering!
-    for (const p of r.players) {
-      if (p.isBot) continue;
-      const s = streams.get(p.id);
-      if (s && !s.destroyed) {
-        s.write(`data: ${JSON.stringify(E.snapshot(r, p.id))}\n\n`);
+function wsEncodeFrame(opcode, payloadBuf = Buffer.alloc(0)) {
+  const buf = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(payloadBuf);
+  const len = buf.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.allocUnsafe(2);
+    header[0] = 0x80 | (opcode & 0x0f);
+    header[1] = len;
+  } else if (len < 65536) {
+    header = Buffer.allocUnsafe(4);
+    header[0] = 0x80 | (opcode & 0x0f);
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.allocUnsafe(10);
+    header[0] = 0x80 | (opcode & 0x0f);
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return len ? Buffer.concat([header, buf]) : header;
+}
+
+function wsSendJson(socket, obj) {
+  if (!socket || socket.destroyed || !socket.writable) return false;
+  try {
+    socket.write(wsEncodeFrame(0x1, Buffer.from(JSON.stringify(obj), 'utf8')));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function wsCloseSocket(socket, code = 1000) {
+  if (!socket || socket.destroyed) return;
+  try {
+    if (socket.writable) {
+      const payload = Buffer.allocUnsafe(2);
+      payload.writeUInt16BE(code, 0);
+      socket.end(wsEncodeFrame(0x8, payload));
+    } else {
+      socket.destroy();
+    }
+  } catch (_) {
+    try { socket.destroy(); } catch (__) {}
+  }
+}
+
+function hasActiveConn(playerId) {
+  const s = boomStreams.get(playerId);
+  if (s && !s.destroyed && !s.writableEnded) return true;
+  const ws = boomSockets.get(playerId);
+  if (ws && !ws.destroyed && ws.writable) return true;
+  return false;
+}
+
+function markPlayerDisconnected(room, player) {
+  player.connected = false;
+  player.lastSeen = Date.now();
+  const mp = room.players.find((q) => q.id === player.id);
+  if (mp) {
+    mp.connected = false;
+    mp.input = BoomEngine.sanitizeBoomInput({});
+  }
+  if (room.host === player.id) {
+    const nextHost = room.lobbyPlayers.find(
+      (q) => !q.isBot && q.id !== player.id && q.connected
+    );
+    if (nextHost) room.host = nextHost.id;
+  }
+  pushBoom(room, false);
+}
+
+function pushBoom(room, flushEvents = true) {
+  const snap = BoomEngine.getSnapshot(room, flushEvents);
+  const jsonStr = JSON.stringify(snap);
+  const payload = `data: ${jsonStr}\n\n`;
+  let wsFrame = null;
+  for (const p of room.lobbyPlayers) {
+    if (p.isBot) continue;
+    const s = boomStreams.get(p.id);
+    if (s && !s.destroyed && !s.writableEnded) {
+      try {
+        s.write(payload);
+      } catch (_) {
+        boomStreams.delete(p.id);
       }
     }
-    const specSnap = `data: ${JSON.stringify(E.snapshot(r, null))}\n\n`;
-    for (const sp of r.spectators || []) {
-      const s = streams.get(sp.id);
-      if (s && !s.destroyed) s.write(specSnap);
-    }
-    return;
-  }
-
-  const data = `data: ${JSON.stringify(E.snapshot(r))}\n\n`;
-  for (const p of [...r.players, ...(r.spectators || [])]) {
-    const s = streams.get(p.id);
-    if (s && !s.destroyed) s.write(data);
-  }
-}
-
-function auth(body) {
-  const r = rooms.get(String(body.code || '').toUpperCase());
-  const p = r && [...r.players, ...(r.spectators || [])].find(q => !q.isBot && q.id === body.id && q.token === body.token);
-  return { r, p };
-}
-
-function closeRoom(r) {
-  const E = engineFor(r);
-  const baseSnap = r.edition === 'hogwarts' ? E.snapshot(r, null) : E.snapshot(r);
-  const data = `data: ${JSON.stringify({ ...baseSnap, players: [], status: 'ended' })}\n\n`;
-  for (const p of [...r.players, ...(r.spectators || [])]) {
-    const stream = streams.get(p.id);
-    if (stream) {
-      stream.write(data);
-      stream.end();
-      streams.delete(p.id);
+    const ws = boomSockets.get(p.id);
+    if (ws && !ws.destroyed && ws.writable) {
+      if (!wsFrame) wsFrame = wsEncodeFrame(0x1, Buffer.from(jsonStr, 'utf8'));
+      try {
+        ws.write(wsFrame);
+      } catch (_) {
+        boomSockets.delete(p.id);
+      }
     }
   }
-  rooms.delete(r.code);
 }
 
-function createPlayer(body, index, edition) {
-  const name = String(body.name || 'Phù thủy').trim().slice(0, 18) || 'Phù thủy';
-  const house = Number.isInteger(body.house) ? ((body.house % 4) + 4) % 4 : index % 4;
-  const palette = HogwartsEngine.ROBE_PALETTE;
-  const robeColor = typeof body.robeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.robeColor)
-    ? body.robeColor
-    : palette[index % palette.length].hex;
-
-  return {
-    id: crypto.randomUUID(),
-    token: crypto.randomBytes(24).toString('hex'),
-    name,
-    house,
-    robeColor,
-    hat: typeof body.hat === 'string' ? body.hat.slice(0, 16) : 'wizard',
-    cape: typeof body.cape === 'string' ? body.cape.slice(0, 16) : 'scarf',
-    role: 'player',
-    connected: true,
-    x: edition === 'hogwarts' ? 1200 : edition === 'remake' ? 110 : (90 + index * 43),
-    y: edition === 'hogwarts' ? 840 : edition === 'remake' ? ((index % 2 === 0 ? -1 : 1) * 28) : 526,
-    z: 0,
-    vx: 0,
-    vy: 0,
-    vz: 0,
-    dead: 0,
-    keys: {},
-    lastSeen: Date.now()
-  };
+function authBoom(body) {
+  const code = String(body.code || '').toUpperCase().trim();
+  const room = boomRooms.get(code);
+  if (!room) return { room: null, player: null };
+  const player = room.lobbyPlayers.find((p) => !p.isBot && p.id === body.id && p.token === body.token);
+  return { room, player: player || null };
 }
 
-function sanitizeInput(body) {
-  const out = {
-    left: body.left === true,
-    right: body.right === true,
-    up: body.up === true,
-    down: body.down === true,
-    jump: body.jump === true,
-    spell: body.spell === true,
-    toss: body.toss === true,
-    dash: body.dash === true,
-    anchor: body.anchor === true
+function closeBoomRoom(room) {
+  const closedObj = { code: room.code, status: 'closed' };
+  const payload = `data: ${JSON.stringify(closedObj)}\n\n`;
+  const wsClosedFrame = wsEncodeFrame(0x1, Buffer.from(JSON.stringify(closedObj), 'utf8'));
+  for (const p of room.lobbyPlayers) {
+    if (p.isBot) continue;
+    const s = boomStreams.get(p.id);
+    if (s && !s.destroyed && !s.writableEnded) {
+      try {
+        s.write(payload);
+        s.end();
+      } catch (_) {}
+    }
+    boomStreams.delete(p.id);
+
+    const ws = boomSockets.get(p.id);
+    if (ws && !ws.destroyed) {
+      try {
+        if (ws.writable) ws.write(wsClosedFrame);
+      } catch (_) {}
+      wsCloseSocket(ws, 1000);
+    }
+    boomSockets.delete(p.id);
+  }
+  boomRooms.delete(room.code);
+}
+
+const ORPHAN_ROOM_TTL_MS = 30000;
+const IDLE_ROOM_TTL_MS = 600000;
+
+function reapStaleRooms(now = Date.now()) {
+  let reaped = 0;
+  for (const room of Array.from(boomRooms.values())) {
+    const humans = room.lobbyPlayers.filter((p) => !p.isBot);
+    if (!humans.length) {
+      closeBoomRoom(room);
+      reaped++;
+      continue;
+    }
+    const hasStream = humans.some((p) => hasActiveConn(p.id));
+    const lastActivity = Math.max(room.created || 0, ...humans.map((p) => p.lastSeen || 0));
+    const allDisconnected = humans.every((p) => !p.connected);
+    if (!hasStream && allDisconnected) {
+      const ttl = (room.status === 'lobby' || room.status === 'finished') ? ORPHAN_ROOM_TTL_MS : IDLE_ROOM_TTL_MS;
+      if (now - lastActivity > ttl) {
+        closeBoomRoom(room);
+        reaped++;
+      }
+    }
+  }
+  return reaped;
+}
+
+function serveSafeFile(res, rootDir, relPath, cacheControl = 'no-store, must-revalidate', extraHeaders = null) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(relPath);
+  } catch (_) {
+    return false;
+  }
+  if (decoded.includes('\0')) return false;
+  const cleanRel = decoded.replace(/^\/+/, '');
+  const fullPath = path.resolve(rootDir, cleanRel);
+  if (!fullPath.startsWith(rootDir + path.sep) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+    return false;
+  }
+  const ext = path.extname(fullPath).toLowerCase();
+  const mimeMap = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.webmanifest': 'application/manifest+json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.webp': 'image/webp'
   };
-  if (Number.isFinite(body.moveX)) out.moveX = Math.max(-1, Math.min(1, Number(body.moveX)));
-  if (Number.isFinite(body.moveY)) out.moveY = Math.max(-1, Math.min(1, Number(body.moveY)));
-  return out;
+  res.writeHead(200, {
+    'Content-Type': mimeMap[ext] || 'application/octet-stream',
+    'Cache-Control': cacheControl,
+    'Pragma': 'no-cache',
+    'Expires': '0',
+    ...(extraHeaders || {})
+  });
+  fs.createReadStream(fullPath).pipe(res);
+  return true;
 }
 
 const server = http.createServer(async (req, res) => {
-  const u = new URL(req.url, 'http://localhost');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204);
-    return res.end();
-  }
+  try {
+    const u = new URL(req.url, 'http://localhost');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,OPTIONS');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      return res.end();
+    }
 
-  if (u.pathname === '/api/health') return json(res, 200, { ok: true, game: 'hogwarts-social-deduction', version: '4.0.0' });
+    if (u.pathname === '/api/health') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return json(res, 405, { error: 'Method not allowed' });
+      }
+      const payload = JSON.stringify({ ok: true, game: 'hogwarts-boom-online', version: '15.0.0', rooms: boomRooms.size });
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*'
+      });
+      return res.end(req.method === 'HEAD' ? undefined : payload);
+    }
 
-  if (u.pathname === '/api/rooms' && req.method === 'GET') {
-    const open = [];
-    for (const r of rooms.values()) {
-      if (r.edition === 'hogwarts') {
-        const humans = r.players.filter(p => !p.isBot);
-        open.push({
+    if (u.pathname === '/api/boom/maps' && req.method === 'GET') {
+      return json(res, 200, MAPS.map((m) => ({
+        id: m.id,
+        order: m.order,
+        name: m.name,
+        subtitle: m.subtitle,
+        theme: m.theme,
+        gimmick: m.gimmick,
+        width: m.width,
+        height: m.height,
+        isMega: Boolean(m.isMega),
+        maxPlayers: m.isMega ? 20 : 4
+      })));
+    }
+
+    if (u.pathname === '/api/boom/rooms' && req.method === 'GET') {
+      const now = Date.now();
+      const list = [];
+      for (const r of boomRooms.values()) {
+        const humans = r.lobbyPlayers.filter((p) => !p.isBot);
+        const activeHumans = humans.filter((p) => p.connected || now - (p.lastSeen || 0) < 15000);
+        if (!activeHumans.length) continue;
+        const hostPlayer = humans.find((p) => p.id === r.host) || activeHumans[0];
+        list.push({
           code: r.code,
+          hostName: hostPlayer.name,
           status: r.status,
-          hostName: humans[0] ? humans[0].name : 'Chủ phòng',
-          humanCount: humans.length,
-          maxPlayers: 12,
-          fillBots: Boolean(r.fillBots)
+          mode: r.mode,
+          mapIndex: r.mapIndex,
+          bossId: r.bossId || getDefaultBossForMap(r.mapIndex),
+          mapName: MAPS[r.mapIndex]?.name || '',
+          humanCount: activeHumans.length,
+          maxPlayers: BoomEngine.getRoomMaxPlayers(r)
         });
       }
+      return json(res, 200, list.slice(0, 20));
     }
-    return json(res, 200, open.slice(0, 20));
-  }
 
-  if (u.pathname === '/api/levels') {
-    const edition = u.searchParams.get('edition');
-    if (edition === 'classic') return json(res, 200, ClassicEngine.levels);
-    if (edition === 'remake') return json(res, 200, RemakeEngine.levels);
-    if (edition === 'pico') return json(res, 200, PicoEngine.levels);
-    return json(res, 200, HogwartsEngine.levels);
-  }
-
-  if (u.pathname === '/api/events') {
-    const { r, p } = auth(Object.fromEntries(u.searchParams));
-    if (!p) return json(res, 403, { error: 'Phiên chơi không hợp lệ.' });
-    streams.get(p.id)?.end();
+  if (u.pathname === '/api/boom/events' && req.method === 'GET') {
+    const { room, player } = authBoom(Object.fromEntries(u.searchParams));
+    if (!player) return json(res, 403, { error: 'Phiên chơi không hợp lệ.' });
+    const prevStream = boomStreams.get(player.id);
+    if (prevStream && !prevStream.destroyed && !prevStream.writableEnded) prevStream.end();
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -170,23 +292,25 @@ const server = http.createServer(async (req, res) => {
       'X-Accel-Buffering': 'no'
     });
     res.write(': connected\n\n');
-    streams.set(p.id, res);
-    p.connected = true;
-    p.lastSeen = Date.now();
-    push(r);
+    boomStreams.set(player.id, res);
+    player.connected = true;
+    player.lastSeen = Date.now();
+    const activeP = room.players.find((q) => q.id === player.id);
+    if (activeP) activeP.connected = true;
+    pushBoom(room, false);
+
     req.on('close', () => {
-      if (streams.get(p.id) === res) {
-        streams.delete(p.id);
-        p.keys = {};
-        p.connected = false;
-        p.lastSeen = Date.now();
-        push(r);
+      if (boomStreams.get(player.id) === res) {
+        boomStreams.delete(player.id);
+        if (!hasActiveConn(player.id)) {
+          markPlayerDisconnected(room, player);
+        }
       }
     });
     return;
   }
 
-  if (req.method === 'POST' && u.pathname.startsWith('/api/')) {
+  if (req.method === 'POST' && u.pathname.startsWith('/api/boom/')) {
     let raw = '';
     try {
       for await (const chunk of req) {
@@ -194,253 +318,459 @@ const server = http.createServer(async (req, res) => {
         if (raw.length > 8192) return json(res, 413, { error: 'Dữ liệu quá lớn.' });
       }
       const body = JSON.parse(raw || '{}');
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return json(res, 400, { error: 'Yêu cầu JSON phải là đối tượng hợp lệ.' });
+      }
 
-      if (u.pathname === '/api/create') {
-        if (rooms.size >= 300) return json(res, 503, { error: 'Máy chủ đang đầy. Thử lại sau nhé.' });
+      if (u.pathname === '/api/boom/create') {
+        if (boomRooms.size >= 200) reapStaleRooms(Date.now());
+        if (boomRooms.size >= 200) return json(res, 503, { error: 'Máy chủ đang đầy phòng.' });
         let code;
         do {
           code = crypto.randomBytes(4).toString('hex').slice(0, 6).toUpperCase();
-        } while (rooms.has(code));
+        } while (boomRooms.has(code));
 
-        const edition = body.edition === 'hogwarts'
-          ? 'hogwarts'
-          : body.edition === 'pico'
-            ? 'pico'
-            : body.edition === 'remake'
-              ? 'remake'
-              : 'classic';
-
-        const p = createPlayer(body, 0, edition);
-        const r = {
+        const id = crypto.randomUUID();
+        const token = crypto.randomBytes(24).toString('hex');
+        const mode = VALID_MODES.has(body.mode) ? body.mode : 'ffa';
+        const room = BoomEngine.createBoomRoom({
           code,
-          edition,
-          difficulty: body.difficulty === 'hardcore' ? 'hardcore' : 'standard',
-          host: p.id,
-          players: [p],
-          spectators: [],
-          status: 'lobby',
-          level: 0,
-          targetCount: Math.max(4, Math.min(12, Number(body.targetCount || 8))),
-          fillBots: body.fillBots !== false,
-          created: Date.now()
-        };
-        rooms.set(code, r);
-        return json(res, 200, { code, id: p.id, token: p.token, role: p.role, edition });
+          online: true,
+          host: id,
+          mode,
+          mapIndex: Number.isInteger(body.mapIndex) ? body.mapIndex : (mode === 'boss' ? 3 : 0),
+          bossId: body.bossId,
+          fillBots: body.fillBots !== false
+        });
+        BoomEngine.addLobbyPlayer(room, {
+          id,
+          token,
+          name: body.name || 'Phù Thủy',
+          charId: body.charId || 'harry'
+        });
+        boomRooms.set(code, room);
+        return json(res, 200, {
+          code,
+          id,
+          token,
+          mode: room.mode,
+          mapIndex: room.mapIndex,
+          bossId: room.bossId,
+          maxPlayers: BoomEngine.getRoomMaxPlayers(room),
+          snapshot: BoomEngine.getSnapshot(room, false)
+        });
       }
 
-      if (u.pathname === '/api/join') {
-        const r = rooms.get(String(body.code || '').toUpperCase());
-        if (!r) return json(res, 404, { error: 'Không tìm thấy phòng. Kiểm tra lại mã nhé.' });
-        if (r.status !== 'lobby') return json(res, 409, { error: 'Phòng đang trong ván đấu. Hãy đợi về sảnh hoặc vào Xem.' });
-        const maxCap = r.edition === 'hogwarts' ? 12 : 8;
-        const humanPlayers = r.players.filter(q => !q.isBot);
-        if (humanPlayers.length >= maxCap) return json(res, 409, { error: `Phòng đã đủ ${maxCap} người.` });
-        const p = createPlayer(body, humanPlayers.length, r.edition);
-        r.players.push(p);
-        push(r);
-        return json(res, 200, { code: r.code, id: p.id, token: p.token, role: p.role, edition: r.edition });
+      if (u.pathname === '/api/boom/join') {
+        const code = String(body.code || '').toUpperCase().trim();
+        const room = boomRooms.get(code);
+        if (!room) return json(res, 404, { error: 'Không tìm thấy phòng. Kiểm tra lại mã 6 ký tự nhé.' });
+        if (room.status !== 'lobby') return json(res, 409, { error: 'Phòng đang trong trận! Đợi về sảnh nhé.' });
+        const humans = room.lobbyPlayers.filter((p) => !p.isBot);
+        const maxPlayers = BoomEngine.getRoomMaxPlayers(room);
+        if (humans.length >= maxPlayers) return json(res, 409, { error: `Phòng đã đủ ${maxPlayers} người chơi.` });
+
+        const id = crypto.randomUUID();
+        const token = crypto.randomBytes(24).toString('hex');
+        BoomEngine.addLobbyPlayer(room, {
+          id,
+          token,
+          name: body.name || `Phù Thủy ${humans.length + 1}`,
+          charId: body.charId
+        });
+        pushBoom(room, false);
+        return json(res, 200, {
+          code: room.code,
+          id,
+          token,
+          mode: room.mode,
+          mapIndex: room.mapIndex,
+          bossId: room.bossId,
+          maxPlayers,
+          snapshot: BoomEngine.getSnapshot(room, false)
+        });
       }
 
-      if (u.pathname === '/api/spectate') {
-        const r = rooms.get(String(body.code || '').toUpperCase());
-        if (!r) return json(res, 404, { error: 'Không tìm thấy phòng để xem. Kiểm tra mã phòng nhé.' });
-        r.spectators ??= [];
-        if (r.spectators.length >= 100) return json(res, 409, { error: 'Khán đài đang đầy. Thử lại sau nhé.' });
-        const p = { id: crypto.randomUUID(), token: crypto.randomBytes(24).toString('hex'), role: 'spectator', connected: false, lastSeen: Date.now() };
-        r.spectators.push(p);
-        return json(res, 200, { code: r.code, id: p.id, token: p.token, role: p.role, edition: r.edition });
+      const { room, player } = authBoom(body);
+      if (!player) return json(res, 403, { error: 'Phiên chơi đã hết hạn.' });
+      player.lastSeen = Date.now();
+
+      if (u.pathname === '/api/boom/input') {
+        BoomEngine.setPlayerInput(room, player.id, body.input || body);
+        return json(res, 200, { ok: true });
       }
 
-      const { r, p } = auth(body);
-      if (!p) return json(res, 403, { error: 'Phiên chơi đã hết hạn. Vào lại phòng nhé.' });
-      p.lastSeen = Date.now();
-
-      if (p.role === 'spectator') {
-        if (u.pathname === '/api/leave') {
-          streams.get(p.id)?.end();
-          streams.delete(p.id);
-          r.spectators = r.spectators.filter(q => q !== p);
-          push(r);
-          return json(res, 200, { ok: true });
+      if (u.pathname === '/api/boom/emote') {
+        if (typeof body.emoteId !== 'string' || !Object.hasOwn(EMOTE_BY_ID, body.emoteId)) {
+          return json(res, 400, { error: 'Biểu cảm không hợp lệ.' });
         }
-        return json(res, 403, { error: 'Khán giả chỉ xem, không điều khiển trận đấu.' });
+        const triggered = BoomEngine.triggerEmote(room, player.id, body.emoteId);
+        if (triggered) pushBoom(room, true);
+        return json(res, 200, { ok: triggered });
       }
 
-      if (u.pathname === '/api/input') {
-        p.keys = sanitizeInput(body);
+      if (u.pathname === '/api/boom/select') {
+        if (room.status !== 'lobby') return json(res, 409, { error: 'Chỉ đổi nhân vật ở sảnh chờ.' });
+        BoomEngine.setLobbyPlayerChoice(room, player.id, body.charId, body.name, body.team);
+        pushBoom(room, false);
         return json(res, 200, { ok: true });
       }
 
-      if (u.pathname === '/api/action' && r.edition === 'hogwarts') {
-        const resAct = HogwartsEngine.performAction(r, p.id, body.action || body);
-        push(r);
-        return json(res, 200, resAct);
-      }
-
-      if (u.pathname === '/api/leave') {
-        streams.get(p.id)?.end();
-        streams.delete(p.id);
-        r.players = r.players.filter(q => q !== p);
-        const humansLeft = r.players.filter(q => !q.isBot);
-        if (!humansLeft.length) closeRoom(r);
-        else {
-          r.host = humansLeft[0].id;
-          if (r.edition !== 'hogwarts' && r.status === 'playing') r.status = 'lobby';
-          push(r);
+      if (u.pathname === '/api/boom/leave') {
+        const prevStream = boomStreams.get(player.id);
+        if (prevStream && !prevStream.destroyed && !prevStream.writableEnded) prevStream.end();
+        boomStreams.delete(player.id);
+        const prevWs = boomSockets.get(player.id);
+        if (prevWs && !prevWs.destroyed) wsCloseSocket(prevWs, 1000);
+        boomSockets.delete(player.id);
+        const mp = room.players.find((q) => q.id === player.id);
+        if (mp) {
+          mp.connected = false;
+          mp.input = BoomEngine.sanitizeBoomInput({});
         }
-        return json(res, 200, { ok: true });
-      }
-
-      if (p.id !== r.host) return json(res, 403, { error: 'Chỉ chủ phòng có thể thực hiện.' });
-      const E = engineFor(r);
-
-      if (u.pathname === '/api/settings' && r.edition === 'hogwarts') {
-        if (Number.isFinite(body.targetCount)) r.targetCount = Math.max(4, Math.min(12, Number(body.targetCount)));
-        if (typeof body.fillBots === 'boolean') r.fillBots = body.fillBots;
-        push(r);
-        return json(res, 200, { ok: true });
-      }
-
-      if (u.pathname === '/api/start') {
-        r.players = r.players.filter(q => !q.isBot && q.connected);
-        if (r.edition === 'hogwarts') {
-          if (Number.isFinite(body.targetCount)) r.targetCount = Math.max(4, Math.min(12, Number(body.targetCount)));
-          if (typeof body.fillBots === 'boolean') r.fillBots = body.fillBots;
-          if (!r.fillBots && r.players.length < 4) {
-            return json(res, 409, { error: 'Cần ít nhất 4 người thật (hoặc bật Tự thêm AI Bot phù thủy).' });
-          }
-          HogwartsEngine.init(r, { fillBots: r.fillBots });
+        room.lobbyPlayers = room.lobbyPlayers.filter((q) => q.id !== player.id);
+        const humansLeft = room.lobbyPlayers.filter((q) => !q.isBot);
+        if (!humansLeft.length) {
+          closeBoomRoom(room);
         } else {
-          if (r.players.length < 2) return json(res, 409, { error: 'Cần ít nhất 2 người đã kết nối.' });
-          if (r.status !== 'lobby' && r.status !== 'won') return json(res, 409, { error: 'Phòng đã bắt đầu.' });
-          const selected = Number(body.level ?? r.level);
-          if (!Number.isInteger(selected) || selected < 0 || selected >= E.levels.length) {
-            return json(res, 400, { error: 'Map không hợp lệ.' });
+          if (room.host === player.id) {
+            const connectedHuman = humansLeft.find((h) => h.connected);
+            room.host = (connectedHuman || humansLeft[0]).id;
           }
-          r.level = selected;
-          if (r.status === 'lobby') r.deaths = 0;
-          E.init(r);
+          pushBoom(room, false);
         }
-      } else if (u.pathname === '/api/retry') {
-        if (r.status === 'lobby') return json(res, 409, { error: 'Phòng chưa bắt đầu.' });
-        if (r.edition === 'hogwarts') {
-          r.players = r.players.filter(q => !q.isBot && q.connected);
-          HogwartsEngine.init(r, { fillBots: r.fillBots });
-        } else {
-          E.init(r);
-        }
-      } else if (u.pathname === '/api/next') {
-        if (r.edition !== 'hogwarts' && r.status !== 'won') return json(res, 409, { error: 'Hãy hoàn thành màn hiện tại.' });
-        r.players = r.players.filter(q => !q.isBot && q.connected);
-        r.status = 'lobby';
-      } else if (u.pathname === '/api/lobby') {
-        r.players = r.players.filter(q => !q.isBot && q.connected);
-        r.status = 'lobby';
-      } else {
-        return json(res, 404, { error: 'Không tìm thấy thao tác.' });
+        return json(res, 200, { ok: true });
       }
-      push(r);
-      return json(res, 200, { ok: true });
+
+      if (player.id !== room.host) {
+        return json(res, 403, { error: 'Chỉ chủ phòng mới có thể thực hiện.' });
+      }
+
+      if (u.pathname === '/api/boom/settings') {
+        if (room.status !== 'lobby') return json(res, 409, { error: 'Chỉ chỉnh cài đặt ở sảnh.' });
+        const prevMapIndex = room.mapIndex;
+        const nextMode = VALID_MODES.has(body.mode) ? body.mode : room.mode;
+        const nextMapIndex = Number.isInteger(body.mapIndex)
+          ? Math.max(0, Math.min(MAPS.length - 1, body.mapIndex))
+          : room.mapIndex;
+        const nextMaxPlayers = BoomEngine.getRoomMaxPlayers({ mode: nextMode, mapIndex: nextMapIndex });
+        const humans = room.lobbyPlayers.filter((p) => !p.isBot);
+        if (humans.length > nextMaxPlayers) {
+          return json(res, 409, {
+            error: `Phòng đang có ${humans.length} người chơi, không thể thu nhỏ sức chứa xuống ${nextMaxPlayers} người.`
+          });
+        }
+        room.mode = nextMode;
+        room.mapIndex = nextMapIndex;
+        if (typeof body.bossId === 'string' && Object.hasOwn(BOSS_BY_ID, body.bossId)) {
+          room.bossId = body.bossId;
+        } else if (nextMapIndex !== prevMapIndex) {
+          room.bossId = getDefaultBossForMap(nextMapIndex);
+        }
+        BoomEngine.syncRoomLayout(room);
+        pushBoom(room, false);
+        return json(res, 200, { ok: true, maxPlayers: BoomEngine.getRoomMaxPlayers(room), bossId: room.bossId });
+      }
+
+      if (u.pathname === '/api/boom/start') {
+        if (room.status === 'playing' || room.status === 'countdown') {
+          return json(res, 409, { error: 'Trận đấu đang diễn ra, không thể khởi chạy lại giữa chừng.' });
+        }
+        room.lobbyPlayers = room.lobbyPlayers.filter((p) => !p.isBot);
+        BoomEngine.startMatch(room, { mode: room.mode, mapIndex: room.mapIndex, bossId: room.bossId });
+        pushBoom(room, true);
+        return json(res, 200, { ok: true, status: room.status, snapshot: BoomEngine.getSnapshot(room, false) });
+      }
+
+      if (u.pathname === '/api/boom/lobby') {
+        room.lobbyPlayers = room.lobbyPlayers.filter((p) => !p.isBot);
+        room.players = [];
+        room.status = 'lobby';
+        BoomEngine.syncRoomLayout(room);
+        pushBoom(room, false);
+        return json(res, 200, { ok: true });
+      }
+
+      return json(res, 404, { error: 'API không tồn tại.' });
     } catch (_) {
-      return json(res, 400, { error: 'Yêu cầu không hợp lệ.' });
+      return json(res, 400, { error: 'Yêu cầu JSON không hợp lệ.' });
     }
-  }
-
-  if (u.pathname === '/hogwarts-engine.js') {
-    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-    return fs.createReadStream(path.join(__dirname, 'hogwarts-engine.cjs')).pipe(res);
-  }
-  if (u.pathname === '/engine.js') {
-    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-    return fs.createReadStream(path.join(__dirname, 'engine.cjs')).pipe(res);
-  }
-  if (u.pathname === '/remake-engine.js') {
-    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-    return fs.createReadStream(path.join(__dirname, 'remake-engine.cjs')).pipe(res);
-  }
-  if (u.pathname === '/pico-engine.js') {
-    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-    return fs.createReadStream(path.join(__dirname, 'pico-engine.cjs')).pipe(res);
-  }
-  if (u.pathname === '/vendor/three/three.module.js' || u.pathname === '/vendor/three/three.core.js') {
-    const fname = path.basename(u.pathname);
-    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
-    return fs.createReadStream(path.join(THREE_BUILD_DIR, fname)).pipe(res);
   }
 
   if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
 
+  // Primary App: HOGWARTS BOOM ONLINE (served live from boom/)
+  if (u.pathname === '/' || u.pathname === '/index.html') {
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom'), 'index.html')) return;
+  }
+  if (u.pathname === '/style.css') {
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom'), 'style.css')) return;
+  }
+  if (u.pathname.startsWith('/src/')) {
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom', 'src'), u.pathname.slice('/src/'.length))) return;
+    return json(res, 404, { error: 'Source module not found' });
+  }
+  if (u.pathname.startsWith('/shared/')) {
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom', 'shared'), u.pathname.slice('/shared/'.length))) return;
+    return json(res, 404, { error: 'Shared module not found' });
+  }
   if (u.pathname.startsWith('/assets/')) {
-    const assetName = path.basename(u.pathname);
-    const assetPath = path.join(__dirname, 'dist', 'assets', assetName);
-    if (fs.existsSync(assetPath)) {
-      const ext = path.extname(assetName).toLowerCase();
-      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
-      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=3600' });
-      return fs.createReadStream(assetPath).pipe(res);
-    }
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom', 'assets'), u.pathname.slice('/assets/'.length))) return;
     return json(res, 404, { error: 'Asset not found' });
   }
+  if (u.pathname === '/manifest.webmanifest') {
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom'), 'manifest.webmanifest', 'no-store, must-revalidate')) return;
+    if (serveSafeFile(res, path.resolve(__dirname, 'dist'), 'manifest.webmanifest', 'no-store, must-revalidate')) return;
+    return json(res, 404, { error: 'Manifest not found' });
+  }
+  if (u.pathname === '/sw.js') {
+    const swHeaders = { 'Service-Worker-Allowed': '/' };
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom'), 'sw.js', 'no-store, must-revalidate', swHeaders)) return;
+    if (serveSafeFile(res, path.resolve(__dirname, 'dist'), 'sw.js', 'no-store, must-revalidate', swHeaders)) return;
+    return json(res, 404, { error: 'Service worker not found' });
+  }
+  if (u.pathname === '/favicon.svg') {
+    if (serveSafeFile(res, path.resolve(__dirname, 'dist'), 'favicon.svg', 'public, max-age=3600')) return;
+  }
 
-  const staticFiles = {
-    '/': 'index.html',
-    '/index.html': 'index.html',
-    '/style.css': 'style.css',
-    '/game.js': 'game.js',
-    '/hogwarts-audio.js': 'hogwarts-audio.js',
-    '/hogwarts-renderer-3d.js': 'hogwarts-renderer-3d.js',
-    '/pico-audio.js': 'pico-audio.js',
-    '/pico-renderer-3d.js': 'pico-renderer-3d.js',
-    '/remake-audio.js': 'remake-audio.js',
-    '/remake-renderer.js': 'remake-renderer.js',
-    '/map-scenes.js': 'map-scenes.js',
-    '/supabase.js': 'supabase.js',
-    '/favicon.svg': 'favicon.svg'
-  };
-  const file = staticFiles[u.pathname];
-  if (!file) return json(res, 404, { error: 'Not found' });
-  const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
-  res.writeHead(200, { 'Content-Type': types[path.extname(file)] + '; charset=utf-8' });
-  fs.createReadStream(path.join(__dirname, 'dist', file)).pipe(res);
+    return json(res, 404, { error: 'Not found' });
+  } catch (_) {
+    if (!res.headersSent) return json(res, 400, { error: 'Yêu cầu không hợp lệ.' });
+    if (!res.writableEnded) res.end();
+  }
 });
 
-function pruneDisconnected(r) {
-  const humans = r.players.filter(p => !p.isBot);
-  if (r.status !== 'playing' || !humans.some(p => p.connected)) return;
-  const gone = humans.filter(p => !p.connected && Date.now() - p.lastSeen > 15000);
-  if (!gone.length) return;
-  r.players = r.players.filter(p => !gone.includes(p));
-  const remHumans = r.players.filter(p => !p.isBot);
-  if (!remHumans.length) {
-    closeRoom(r);
-    return;
+// RFC 6455 Zero-Dependency WebSocket Server for Low-Latency Multiplayer (/api/boom/ws)
+server.on('upgrade', (req, socket, head) => {
+  try {
+    const u = new URL(req.url, 'http://localhost');
+    if (u.pathname !== '/api/boom/ws') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      return socket.destroy();
+    }
+    const upgradeHeader = String(req.headers.upgrade || '').toLowerCase();
+    const secKey = req.headers['sec-websocket-key'];
+    if (upgradeHeader !== 'websocket' || typeof secKey !== 'string' || !secKey.trim()) {
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      return socket.destroy();
+    }
+    const { room, player } = authBoom(Object.fromEntries(u.searchParams));
+    if (!player) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return socket.destroy();
+    }
+
+    const acceptKey = crypto
+      .createHash('sha1')
+      .update(secKey.trim() + WS_GUID)
+      .digest('base64');
+
+    socket.setNoDelay(true);
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${acceptKey}\r\n` +
+      '\r\n'
+    );
+
+    const prevWs = boomSockets.get(player.id);
+    if (prevWs && prevWs !== socket && !prevWs.destroyed) {
+      wsCloseSocket(prevWs, 1000);
+    }
+    boomSockets.set(player.id, socket);
+    player.connected = true;
+    player.lastSeen = Date.now();
+    const activeP = room.players.find((q) => q.id === player.id);
+    if (activeP) activeP.connected = true;
+    pushBoom(room, false);
+
+    let buf = Buffer.alloc(0);
+    let fragChunks = [];
+    let fragTotal = 0;
+    let inFrag = false;
+    let cleaned = false;
+
+    const handleTextMessage = (text) => {
+      player.lastSeen = Date.now();
+      let msg;
+      try {
+        msg = JSON.parse(text);
+      } catch (_) {
+        return;
+      }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+      if (msg.type === 'ping') {
+        wsSendJson(socket, { type: 'pong', ts: msg.ts, serverTime: Date.now() });
+      } else if (msg.type === 'input') {
+        BoomEngine.setPlayerInput(room, player.id, msg.input || {});
+      } else if (msg.type === 'emote') {
+        if (typeof msg.emoteId === 'string' && Object.hasOwn(EMOTE_BY_ID, msg.emoteId)) {
+          if (BoomEngine.triggerEmote(room, player.id, msg.emoteId)) {
+            pushBoom(room, true);
+          }
+        }
+      }
+    };
+
+    const processChunk = (chunk) => {
+      if (!chunk || !chunk.length) return;
+      buf = buf.length ? Buffer.concat([buf, chunk]) : Buffer.from(chunk);
+      // Guard unframed buffer growth against slow-loris / garbage floods
+      if (buf.length > MAX_WS_PAYLOAD * 2 + 32) {
+        wsCloseSocket(socket, 1009);
+        return;
+      }
+
+      while (buf.length >= 2) {
+        const b0 = buf[0];
+        const b1 = buf[1];
+        const fin = (b0 & 0x80) !== 0;
+        const opcode = b0 & 0x0f;
+        const masked = (b1 & 0x80) !== 0;
+        let payloadLen = b1 & 0x7f;
+        let offset = 2;
+
+        if (payloadLen === 126) {
+          if (buf.length < 4) break;
+          payloadLen = buf.readUInt16BE(2);
+          offset = 4;
+        } else if (payloadLen === 127) {
+          if (buf.length < 10) break;
+          const hi = buf.readUInt32BE(2);
+          const lo = buf.readUInt32BE(6);
+          if (hi > 0 || lo > MAX_WS_PAYLOAD) {
+            wsCloseSocket(socket, 1009);
+            return;
+          }
+          payloadLen = lo;
+          offset = 10;
+        }
+
+        if (payloadLen > MAX_WS_PAYLOAD) {
+          wsCloseSocket(socket, 1009);
+          return;
+        }
+
+        const maskLen = masked ? 4 : 0;
+        const frameLen = offset + maskLen + payloadLen;
+        if (buf.length < frameLen) break;
+
+        let payload;
+        if (masked) {
+          const maskKey = buf.subarray(offset, offset + 4);
+          const raw = buf.subarray(offset + 4, frameLen);
+          payload = Buffer.allocUnsafe(payloadLen);
+          for (let i = 0; i < payloadLen; i++) {
+            payload[i] = raw[i] ^ maskKey[i & 3];
+          }
+        } else {
+          payload = Buffer.from(buf.subarray(offset, frameLen));
+        }
+
+        buf = buf.subarray(frameLen);
+
+        if (opcode === 0x8) {
+          // Close frame
+          try {
+            if (socket.writable) socket.end(wsEncodeFrame(0x8, payload.subarray(0, 2)));
+          } catch (_) {}
+          return;
+        }
+        if (opcode === 0x9) {
+          // Ping -> Pong
+          player.lastSeen = Date.now();
+          try {
+            if (socket.writable) socket.write(wsEncodeFrame(0xA, payload));
+          } catch (_) {}
+          continue;
+        }
+        if (opcode === 0xA) {
+          // Pong
+          player.lastSeen = Date.now();
+          continue;
+        }
+        if (opcode === 0x1) {
+          if (fin && !inFrag) {
+            handleTextMessage(payload.toString('utf8'));
+          } else {
+            inFrag = true;
+            fragChunks = [payload];
+            fragTotal = payload.length;
+          }
+          continue;
+        }
+        if (opcode === 0x0 && inFrag) {
+          fragTotal += payload.length;
+          if (fragTotal > MAX_WS_PAYLOAD) {
+            wsCloseSocket(socket, 1009);
+            return;
+          }
+          fragChunks.push(payload);
+          if (fin) {
+            const full = Buffer.concat(fragChunks);
+            fragChunks = [];
+            fragTotal = 0;
+            inFrag = false;
+            handleTextMessage(full.toString('utf8'));
+          }
+        }
+      }
+    };
+
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (boomSockets.get(player.id) === socket) {
+        boomSockets.delete(player.id);
+        if (!hasActiveConn(player.id)) {
+          markPlayerDisconnected(room, player);
+        }
+      }
+    };
+
+    socket.on('data', processChunk);
+    socket.on('close', cleanup);
+    socket.on('error', () => {
+      cleanup();
+      try { socket.destroy(); } catch (_) {}
+    });
+
+    if (head && head.length > 0) {
+      processChunk(head);
+    }
+  } catch (_) {
+    try { socket.destroy(); } catch (__) {}
   }
-  if (!remHumans.some(p => p.id === r.host)) r.host = remHumans[0].id;
-  if (r.edition !== 'hogwarts' && r.players.length < 2) r.status = 'lobby';
-  push(r);
-}
+});
 
 let frame = 0;
 setInterval(() => {
-  for (const r of rooms.values()) {
-    for (const p of r.players) {
-      if (!p.isBot && Date.now() - p.lastSeen > 2000) p.keys = {};
+  try {
+    if (frame % 60 === 0) reapStaleRooms(Date.now());
+    for (const room of Array.from(boomRooms.values())) {
+      if (room.status === 'countdown' || room.status === 'playing') {
+        try {
+          const prev = room.status;
+          BoomEngine.tick(room, BoomEngine.DT);
+          if (room.status !== prev || frame % 2 === 0) {
+            pushBoom(room, true);
+          }
+        } catch (err) {
+          console.error(`[boom-tick] room=${room.code}`, err);
+        }
+      }
     }
-    pruneDisconnected(r);
-    if (!rooms.has(r.code)) continue;
-    engineFor(r).tick(r);
-    if (frame % 2 === 0) push(r);
-    const humans = r.players.filter(p => !p.isBot);
-    if (humans.length && humans.every(p => !p.connected) && Date.now() - Math.max(...humans.map(p => p.lastSeen)) > 600000) {
-      closeRoom(r);
-    }
-    r.spectators = (r.spectators || []).filter(p => p.connected || Date.now() - p.lastSeen < 600000);
+  } catch (err) {
+    console.error('[boom-loop]', err);
   }
   frame++;
 }, 1000 / 60).unref();
 
 if (require.main === module) {
-  server.listen(PORT, '0.0.0.0', () => console.log(`Hogwarts — Kẻ Phản Bội Áo Chùng 3D: http://localhost:${PORT}`));
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`HOGWARTS BOOM ONLINE (Glossy 2D Boom 2007 · Full 15x13): http://localhost:${PORT}`);
+  });
 }
 
-module.exports = { server, rooms };
+module.exports = { server, boomRooms, boomSockets, reapStaleRooms };

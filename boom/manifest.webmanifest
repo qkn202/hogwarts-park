@@ -1,0 +1,27 @@
+{
+  "name": "HOGWARTS BOOM ONLINE",
+  "short_name": "Hogwarts Boom",
+  "description": "Đặt Bóng Nước Phép Thuật Boom Online 2007 × Hogwarts — 20 Phù Thủy, 8 Bản Đồ, 4 Đại Trùm, Phiêu Lưu 777 Tầng & Đại Chiến 20P Online",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "vi",
+  "theme_color": "#0b1730",
+  "background_color": "#071126",
+  "categories": ["games", "arcade", "entertainment"],
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
