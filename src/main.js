@@ -1,12 +1,12 @@
-// HOGWARTS BOOM ONLINE — Main Loop, Direct-Touch Navigation, 8-Theme Audio, WS/SSE & PWA (v16.3)
+// HOGWARTS BOOM ONLINE — Main Loop, Direct-Touch Navigation, 8-Theme Audio, WS/SSE & PWA (v16.4)
 import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID, TILE } from '../shared/catalog.mjs?v=15.1';
 import { MAPS } from '../shared/maps.mjs?v=15.1';
-import * as Engine from '../shared/boom-engine.mjs?v=15.1';
+import * as Engine from '../shared/boom-engine.mjs?v=16.4';
 import * as BoomSprites from './boom-sprites.js?v=16.2';
 import { BoomRenderer } from './boom-renderer.js?v=16.3';
 import { BoomAudio } from './audio.js?v=16.1';
 import { BoomNetClient } from './net.js?v=15.1';
-import { BoomHUD } from './hud.js?v=16.2';
+import { BoomHUD } from './hud.js?v=16.4';
 import { ADVENTURE_TOTAL_STAGES } from '../shared/adventure-data.mjs?v=15.1';
 import {
   loadAdventureProgress,
@@ -90,6 +90,7 @@ const touch = {
 };
 
 let clearTouchNavigation = null;
+const touchActionResetters = [];
 
 function clearAllInputs() {
   keys.clear();
@@ -109,6 +110,7 @@ function clearAllInputs() {
   state.pendingTrigger.ultimateUntil = 0;
   state.pendingTrigger.remoteUntil = 0;
   state.pendingTrigger.throwUntil = 0;
+  for (const entry of touchActionResetters) entry.reset();
   clearTouchNavigation?.();
 }
 
@@ -409,6 +411,7 @@ const hud = new BoomHUD(renderer.atlas, {
 
     audio.unlock();
     resetSpectate();
+    clearTouchNavigation?.();
     renderer.resetInterpolation?.();
     syncSuddenDeathAudio(null);
     const room = Engine.createBoomRoom({
@@ -439,6 +442,7 @@ const hud = new BoomHUD(renderer.atlas, {
     const run = prog.activeRun;
     audio.unlock();
     resetSpectate();
+    clearTouchNavigation?.();
     renderer.resetInterpolation?.();
     syncSuddenDeathAudio(null);
     state.localRoom.lobbyPlayers = state.localRoom.lobbyPlayers.filter((p) => !p.isBot);
@@ -604,6 +608,7 @@ const hud = new BoomHUD(renderer.atlas, {
       return;
     }
     resetSpectate();
+    clearTouchNavigation?.();
     renderer.resetInterpolation?.();
     syncSuddenDeathAudio(null);
     const { mode, mapIndex, bossId } = state.localRoom;
@@ -838,7 +843,7 @@ clearTouchNavigation = () => {
   renderer.setTouchNavVisual?.(null);
 };
 
-function isWalkableNavTile(grid, gridW, gridH, tx, ty, bombSet, startKey) {
+function isWalkableNavTile(grid, gridW, gridH, tx, ty, blockedSet, startKey) {
   if (tx < 0 || tx >= gridW || ty < 0 || ty >= gridH) return false;
   const t = grid[ty * gridW + tx];
   const passable =
@@ -850,22 +855,51 @@ function isWalkableNavTile(grid, gridW, gridH, tx, ty, bombSet, startKey) {
     t === TILE.FLOO_B;
   if (!passable) return false;
   const key = ty * gridW + tx;
-  if (key !== startKey && bombSet.has(key)) return false;
+  if (key !== startKey && blockedSet.has(key)) return false;
   return true;
 }
 
-function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
+// Reusable zero-GC BFS scratch buffers (resized only if grid dimensions grow)
+let navBufCap = 0;
+let navVisited = new Uint8Array(0);
+let navPrev = new Int32Array(0);
+let navQueue = new Int32Array(0);
+const navBlockedSet = new Set();
+
+function ensureNavScratch(total) {
+  if (navBufCap < total) {
+    navBufCap = total;
+    navVisited = new Uint8Array(total);
+    navPrev = new Int32Array(total);
+    navQueue = new Int32Array(total);
+  } else {
+    navVisited.fill(0, 0, total);
+  }
+  navPrev.fill(-1, 0, total);
+}
+
+function computeTouchPath(grid, gridW, gridH, bombs, totems, me, targetX, targetY) {
   const startTx = Math.max(0, Math.min(gridW - 1, Math.floor(me.x)));
   const startTy = Math.max(0, Math.min(gridH - 1, Math.floor(me.y)));
   const startKey = startTy * gridW + startTx;
 
-  const bombSet = new Set();
+  navBlockedSet.clear();
   for (let i = 0; i < (bombs?.length || 0); i++) {
     const b = bombs[i];
     const btx = Math.floor(b.x);
     const bty = Math.floor(b.y);
     if (btx >= 0 && btx < gridW && bty >= 0 && bty < gridH) {
-      bombSet.add(bty * gridW + btx);
+      navBlockedSet.add(bty * gridW + btx);
+    }
+  }
+  // Living Adventure Dark Spawner Totems occupy TILE.EMPTY cells but block player movement
+  for (let i = 0; i < (totems?.length || 0); i++) {
+    const tm = totems[i];
+    if (!tm || tm.alive === false || tm.destroyed || (tm.hp !== undefined && tm.hp <= 0)) continue;
+    const ttx = Math.floor(tm.x);
+    const tty = Math.floor(tm.y);
+    if (ttx >= 0 && ttx < gridW && tty >= 0 && tty < gridH) {
+      navBlockedSet.add(tty * gridW + ttx);
     }
   }
 
@@ -873,7 +907,7 @@ function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
   let goalTy = Math.max(0, Math.min(gridH - 1, Math.floor(targetY)));
   let snappedFromBlocked = false;
 
-  if (!isWalkableNavTile(grid, gridW, gridH, goalTx, goalTy, bombSet, startKey)) {
+  if (!isWalkableNavTile(grid, gridW, gridH, goalTx, goalTy, navBlockedSet, startKey)) {
     snappedFromBlocked = true;
     let bestTx = -1;
     let bestTy = -1;
@@ -884,7 +918,7 @@ function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue;
           const cx = goalTx + dx;
           const cy = goalTy + dy;
-          if (!isWalkableNavTile(grid, gridW, gridH, cx, cy, bombSet, startKey)) continue;
+          if (!isWalkableNavTile(grid, gridW, gridH, cx, cy, navBlockedSet, startKey)) continue;
           const dTap = Math.hypot(cx + 0.5 - targetX, cy + 0.5 - targetY);
           const dMe = Math.hypot(cx + 0.5 - me.x, cy + 0.5 - me.y);
           const score = dTap * 1.6 + dMe * 0.25;
@@ -917,15 +951,12 @@ function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
   }
 
   const total = gridW * gridH;
-  const visited = new Uint8Array(total);
-  const prev = new Int32Array(total);
-  prev.fill(-1);
-  const queue = new Int32Array(total);
+  ensureNavScratch(total);
   let head = 0;
   let tail = 0;
 
-  visited[startKey] = 1;
-  queue[tail++] = startKey;
+  navVisited[startKey] = 1;
+  navQueue[tail++] = startKey;
 
   const dirs = [
     [1, 0],
@@ -938,7 +969,7 @@ function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
   let closestDist = Math.hypot(startTx - goalTx, startTy - goalTy);
 
   while (head < tail) {
-    const cur = queue[head++];
+    const cur = navQueue[head++];
     if (cur === goalKey) {
       found = true;
       break;
@@ -948,12 +979,12 @@ function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
     for (let d = 0; d < 4; d++) {
       const nx = cx + dirs[d][0];
       const ny = cy + dirs[d][1];
-      if (!isWalkableNavTile(grid, gridW, gridH, nx, ny, bombSet, startKey)) continue;
+      if (!isWalkableNavTile(grid, gridW, gridH, nx, ny, navBlockedSet, startKey)) continue;
       const nKey = ny * gridW + nx;
-      if (visited[nKey]) continue;
-      visited[nKey] = 1;
-      prev[nKey] = cur;
-      queue[tail++] = nKey;
+      if (navVisited[nKey]) continue;
+      navVisited[nKey] = 1;
+      navPrev[nKey] = cur;
+      navQueue[tail++] = nKey;
       const hd = Math.hypot(nx - goalTx, ny - goalTy);
       if (hd < closestDist) {
         closestDist = hd;
@@ -973,7 +1004,7 @@ function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
     const tx = k % gridW;
     const ty = (k - tx) / gridW;
     rev.push({ x: tx + 0.5, y: ty + 0.5, tx, ty });
-    k = prev[k];
+    k = navPrev[k];
   }
   rev.reverse();
   if (found && rev.length > 0) {
@@ -994,6 +1025,11 @@ function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
 function updateTouchNavigation(now) {
   if (touchNav.mode === 'none') {
     setTouchMoveDir(false, false, false, false);
+    return;
+  }
+  // Stop immediately if mobile Side HUD drawer is open so wizard never walks blindly behind the drawer
+  if (hud.el.sideHud?.classList.contains('drawer-open')) {
+    clearTouchNavigation();
     return;
   }
   // Keyboard directional keys immediately take over if pressed
@@ -1043,7 +1079,7 @@ function updateTouchNavigation(now) {
     return;
   }
 
-  const nav = computeTouchPath(grid, gridW, gridH, src.bombs, me, targetX, targetY);
+  const nav = computeTouchPath(grid, gridW, gridH, src.bombs, src.adventure?.totems, me, targetX, targetY);
   renderer.setTouchNavVisual?.({
     x: nav.goalX,
     y: nav.goalY,
@@ -1052,7 +1088,9 @@ function updateTouchNavigation(now) {
   });
 
   const path = nav.path;
-  const stopRadius = touchNav.mode === 'drag' ? 0.24 : 0.16;
+  // Slightly gentler arrival/deadzone tolerance online to prevent RTT oscillation
+  const stopRadius = touchNav.mode === 'drag' ? 0.24 : (state.isOnline ? 0.22 : 0.16);
+  const axisDeadzone = state.isOnline ? 0.09 : 0.06;
   const distToGoal = Math.hypot(nav.goalX - me.x, nav.goalY - me.y);
 
   if (path.length === 0 && distToGoal <= stopRadius) {
@@ -1104,11 +1142,11 @@ function updateTouchNavigation(now) {
       }
     }
   } else if (Math.abs(dx) >= Math.abs(dy)) {
-    if (dx < -0.06) left = true;
-    else if (dx > 0.06) right = true;
+    if (dx < -axisDeadzone) left = true;
+    else if (dx > axisDeadzone) right = true;
   } else {
-    if (dy < -0.06) up = true;
-    else if (dy > 0.06) down = true;
+    if (dy < -axisDeadzone) up = true;
+    else if (dy > axisDeadzone) down = true;
   }
 
   setTouchMoveDir(up, down, left, right);
@@ -1198,12 +1236,25 @@ document.querySelectorAll('[data-touch]').forEach((btn) => {
   }[act];
 
   const syncPressed = () => {
+    if (btn.disabled || btn.hidden) {
+      activePointers.clear();
+    }
     const down = activePointers.size > 0;
     touch[act] = down;
     btn.classList.toggle('pressed', down);
   };
 
+  const resetBtn = () => {
+    if (activePointers.size === 0 && !touch[act] && !btn.classList.contains('pressed')) return;
+    activePointers.clear();
+    touch[act] = false;
+    btn.classList.remove('pressed');
+  };
+
+  touchActionResetters.push({ btn, reset: resetBtn });
+
   btn.addEventListener('pointerdown', (e) => {
+    if (btn.disabled || btn.hidden) return;
     e.preventDefault();
     audio.unlock();
     activePointers.add(e.pointerId);
@@ -1228,6 +1279,16 @@ document.querySelectorAll('[data-touch]').forEach((btn) => {
   btn.addEventListener('lostpointercapture', releasePointer);
 });
 
+// Keep action button activePointers & pressed state clean if HUD disables/hides a button mid-press (zero DOM query per frame!)
+function sanitizeDisabledTouchButtons() {
+  for (let i = 0; i < touchActionResetters.length; i++) {
+    const entry = touchActionResetters[i];
+    if (entry.btn.disabled || entry.btn.hidden) {
+      entry.reset();
+    }
+  }
+}
+
 // Synchronize Mobile Fullscreen Arena Layout + Dynamic Renderer Zoom across Portrait, Landscape & Resize!
 function detectMobileViewport() {
   const vw = window.innerWidth || 0;
@@ -1245,7 +1306,14 @@ function detectMobileViewport() {
 
 function syncMobileViewport() {
   const { isMobile, isLandscape } = detectMobileViewport();
+  const wasMobile = state.isMobileLayout;
   state.isMobileLayout = isMobile;
+  if (wasMobile && !isMobile) {
+    clearTouchNavigation?.();
+    for (const entry of touchActionResetters) entry.reset();
+    hud.el.sideHud?.classList.remove('drawer-open');
+    hud.el.hudBackdrop?.classList.remove('visible');
+  }
   const gameEl = hud.el.gameView;
   if (gameEl) {
     gameEl.classList.toggle('is-mobile-arena', isMobile);
@@ -1372,6 +1440,7 @@ function loop(now) {
     syncSpectateTarget(snap);
     renderer.render(map, snap, state.myId, dt, { isOnline: state.isOnline });
     hud.updateMatchHUD(map, snap, state.myId, dt, state.fps, state.spectateId);
+    sanitizeDisabledTouchButtons();
     renderVisibleMinimaps(snap, now);
   }
 }
