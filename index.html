@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./style.css?v=16.2" />
+  <link rel="stylesheet" href="./style.css?v=16.3" />
 </head>
 <body>
   <div id="app">
@@ -322,19 +322,11 @@
             <canvas id="boom-canvas" width="1200" height="1088" aria-label="Đấu trường Hogwarts Boom Online"></canvas>
             <canvas id="corner-minimap" class="corner-minimap" width="232" height="188" hidden aria-hidden="true"></canvas>
             <div id="hud-banner" class="hud-banner" hidden>3</div>
+            <div id="mobile-touch-hint" class="mobile-touch-hint" hidden aria-live="polite">👆 Chạm hoặc kéo trực tiếp trên sân để di chuyển</div>
           </div>
 
-          <!-- Mobile Pro Floating Virtual Joystick + Action Controls -->
-          <div class="touch-controls" role="group" aria-label="Điều khiển cảm ứng trên điện thoại">
-            <div id="touch-joystick" class="touch-joystick" role="application" aria-label="Cần điều khiển di chuyển">
-              <div class="joy-base">
-                <span class="joy-arrow up" aria-hidden="true">▲</span>
-                <span class="joy-arrow down" aria-hidden="true">▼</span>
-                <span class="joy-arrow left" aria-hidden="true">◀</span>
-                <span class="joy-arrow right" aria-hidden="true">▶</span>
-                <div id="joy-knob" class="joy-knob"></div>
-              </div>
-            </div>
+          <!-- Mobile Direct-Touch Action Controls (No Joystick — Tap/Drag Directly on Arena to Move!) -->
+          <div class="touch-controls" role="group" aria-label="Nút đặt bom và kỹ năng trên điện thoại">
             <div class="t-actions">
               <div class="t-actions-top">
                 <button id="touch-remote-btn" type="button" class="t-btn remote" data-touch="remote" hidden aria-label="Kích nổ bom điều khiển" title="Kích nổ bom điều khiển [X]">💥 NỔ</button>
@@ -550,6 +542,6 @@
     </section>
   </div>
 
-  <script type="module" src="./src/main.js?v=16.2"></script>
+  <script type="module" src="./src/main.js?v=16.3"></script>
 </body>
 </html>
