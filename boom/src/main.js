@@ -1,9 +1,9 @@
-// HOGWARTS BOOM ONLINE — Main Loop, Input Controller, Floating Joystick, 8-Theme Audio, WS/SSE & PWA (v15.0)
-import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID } from '../shared/catalog.mjs?v=15.1';
+// HOGWARTS BOOM ONLINE — Main Loop, Direct-Touch Navigation, 8-Theme Audio, WS/SSE & PWA (v16.3)
+import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID, TILE } from '../shared/catalog.mjs?v=15.1';
 import { MAPS } from '../shared/maps.mjs?v=15.1';
 import * as Engine from '../shared/boom-engine.mjs?v=15.1';
 import * as BoomSprites from './boom-sprites.js?v=16.2';
-import { BoomRenderer } from './boom-renderer.js?v=16.2';
+import { BoomRenderer } from './boom-renderer.js?v=16.3';
 import { BoomAudio } from './audio.js?v=16.1';
 import { BoomNetClient } from './net.js?v=15.1';
 import { BoomHUD } from './hud.js?v=16.2';
@@ -89,7 +89,7 @@ const touch = {
   throwBomb: false
 };
 
-let resetJoystickVisual = null;
+let clearTouchNavigation = null;
 
 function clearAllInputs() {
   keys.clear();
@@ -109,7 +109,7 @@ function clearAllInputs() {
   state.pendingTrigger.ultimateUntil = 0;
   state.pendingTrigger.remoteUntil = 0;
   state.pendingTrigger.throwUntil = 0;
-  resetJoystickVisual?.();
+  clearTouchNavigation?.();
 }
 
 function syncSuddenDeathAudio(snap) {
@@ -387,7 +387,9 @@ const hud = new BoomHUD(renderer.atlas, {
     state.localRoom = room;
     state.lastStatus = room.status;
     const map = MAPS[room.mapIndex] || MAPS[0];
+    clearTouchNavigation();
     hud.setScreen('game');
+    maybeShowTouchHint();
     audio.setTheme(resolveAudioTheme(map.theme));
     audio.setMusicPlaying(true);
     const snap = Engine.getSnapshot(room, true);
@@ -469,7 +471,9 @@ const hud = new BoomHUD(renderer.atlas, {
     state.localRoom = room;
     state.lastStatus = room.status;
     const map = MAPS[room.mapIndex] || MAPS[0];
+    clearTouchNavigation();
     hud.setScreen('game');
+    maybeShowTouchHint();
     audio.setTheme(resolveAudioTheme(map.theme));
     audio.setMusicPlaying(true);
     const snap = Engine.getSnapshot(room, true);
@@ -702,11 +706,13 @@ net.onSnapshot = (snap) => {
   } else {
     if (snap.status === 'countdown' && state.lastStatus !== 'countdown') {
       resetSpectate();
+      clearTouchNavigation();
       renderer.resetInterpolation?.();
       hud.resetMatchEffects();
       syncSuddenDeathAudio(null);
     }
     hud.setScreen('game');
+    maybeShowTouchHint();
     if (snap.events?.length) processEvents(snap.events, state.myId, snapMap, snap);
     audio.setTheme(resolveAudioTheme(snapMap.theme));
     if (snap.status === 'finished' && state.lastStatus !== 'finished') {
@@ -775,83 +781,405 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => clearAllInputs());
 
-// Mobile Pro Floating Virtual Joystick (Pointer Events — 34px radius, 10px deadzone, supports both tap & smooth drag)
-(function initTouchJoystick() {
-  const joyEl = document.getElementById('touch-joystick');
-  const knobEl = document.getElementById('joy-knob');
-  const baseEl = joyEl?.querySelector('.joy-base');
-  if (!joyEl || !knobEl || !baseEl) return;
+// Mobile Direct-Touch In-Game Movement (Tap-to-Move smart BFS pathfinding + Hold/Drag live steering directly on canvas!)
+const touchNav = {
+  activePointerId: null,
+  downClientX: 0,
+  downClientY: 0,
+  clientX: 0,
+  clientY: 0,
+  downAt: 0,
+  dragged: false,
+  mode: 'none', // 'none' | 'drag' | 'tap'
+  goalX: 0,
+  goalY: 0,
+  expiresAt: 0,
+  hintDismissed: false
+};
 
-  const MAX_RADIUS = 34;
-  const DEADZONE = 10;
-  let activePointerId = null;
-  let centerX = 0;
-  let centerY = 0;
+const touchHintEl = document.getElementById('mobile-touch-hint');
+let touchHintTimer = null;
 
-  const setDirState = (up, down, left, right) => {
-    touch.up = up;
-    touch.down = down;
-    touch.left = left;
-    touch.right = right;
-    baseEl.classList.toggle('dir-up', up);
-    baseEl.classList.toggle('dir-down', down);
-    baseEl.classList.toggle('dir-left', left);
-    baseEl.classList.toggle('dir-right', right);
-  };
+function dismissTouchHint() {
+  touchNav.hintDismissed = true;
+  if (touchHintTimer) {
+    clearTimeout(touchHintTimer);
+    touchHintTimer = null;
+  }
+  if (touchHintEl) {
+    touchHintEl.hidden = true;
+    touchHintEl.classList.remove('visible');
+  }
+}
 
-  resetJoystickVisual = () => {
-    activePointerId = null;
-    joyEl.classList.remove('active');
-    knobEl.style.transform = 'translate3d(0, 0, 0)';
-    setDirState(false, false, false, false);
-  };
+function maybeShowTouchHint() {
+  if (!touchHintEl || touchNav.hintDismissed || !state.isMobileLayout) return;
+  touchHintEl.hidden = false;
+  touchHintEl.classList.add('visible');
+  if (touchHintTimer) clearTimeout(touchHintTimer);
+  touchHintTimer = setTimeout(() => {
+    dismissTouchHint();
+  }, 4200);
+}
 
-  const applyPointer = (clientX, clientY) => {
-    const dx = clientX - centerX;
-    const dy = clientY - centerY;
-    const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(MAX_RADIUS, dist);
-    const angle = dist > 0.001 ? Math.atan2(dy, dx) : 0;
-    const kx = Math.cos(angle) * clamped;
-    const ky = Math.sin(angle) * clamped;
-    knobEl.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
+function setTouchMoveDir(up, down, left, right) {
+  touch.up = up;
+  touch.down = down;
+  touch.left = left;
+  touch.right = right;
+}
 
-    if (dist < DEADZONE) {
-      setDirState(false, false, false, false);
-    } else if (Math.abs(dx) >= Math.abs(dy)) {
-      setDirState(false, false, dx < 0, dx > 0);
-    } else {
-      setDirState(dy < 0, dy > 0, false, false);
+clearTouchNavigation = () => {
+  touchNav.activePointerId = null;
+  touchNav.mode = 'none';
+  touchNav.dragged = false;
+  touchNav.expiresAt = 0;
+  setTouchMoveDir(false, false, false, false);
+  renderer.setTouchNavVisual?.(null);
+};
+
+function isWalkableNavTile(grid, gridW, gridH, tx, ty, bombSet, startKey) {
+  if (tx < 0 || tx >= gridW || ty < 0 || ty >= gridH) return false;
+  const t = grid[ty * gridW + tx];
+  const passable =
+    t === TILE.EMPTY ||
+    t === TILE.BUSH ||
+    t === TILE.ICE_FLOOR ||
+    (t >= TILE.CONV_R && t <= TILE.CONV_D) ||
+    t === TILE.FLOO_A ||
+    t === TILE.FLOO_B;
+  if (!passable) return false;
+  const key = ty * gridW + tx;
+  if (key !== startKey && bombSet.has(key)) return false;
+  return true;
+}
+
+function computeTouchPath(grid, gridW, gridH, bombs, me, targetX, targetY) {
+  const startTx = Math.max(0, Math.min(gridW - 1, Math.floor(me.x)));
+  const startTy = Math.max(0, Math.min(gridH - 1, Math.floor(me.y)));
+  const startKey = startTy * gridW + startTx;
+
+  const bombSet = new Set();
+  for (let i = 0; i < (bombs?.length || 0); i++) {
+    const b = bombs[i];
+    const btx = Math.floor(b.x);
+    const bty = Math.floor(b.y);
+    if (btx >= 0 && btx < gridW && bty >= 0 && bty < gridH) {
+      bombSet.add(bty * gridW + btx);
     }
-  };
+  }
 
-  joyEl.addEventListener('pointerdown', (e) => {
+  let goalTx = Math.max(0, Math.min(gridW - 1, Math.floor(targetX)));
+  let goalTy = Math.max(0, Math.min(gridH - 1, Math.floor(targetY)));
+  let snappedFromBlocked = false;
+
+  if (!isWalkableNavTile(grid, gridW, gridH, goalTx, goalTy, bombSet, startKey)) {
+    snappedFromBlocked = true;
+    let bestTx = -1;
+    let bestTy = -1;
+    let bestScore = Infinity;
+    for (let rad = 1; rad <= 3 && bestTx < 0; rad++) {
+      for (let dy = -rad; dy <= rad; dy++) {
+        for (let dx = -rad; dx <= rad; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue;
+          const cx = goalTx + dx;
+          const cy = goalTy + dy;
+          if (!isWalkableNavTile(grid, gridW, gridH, cx, cy, bombSet, startKey)) continue;
+          const dTap = Math.hypot(cx + 0.5 - targetX, cy + 0.5 - targetY);
+          const dMe = Math.hypot(cx + 0.5 - me.x, cy + 0.5 - me.y);
+          const score = dTap * 1.6 + dMe * 0.25;
+          if (score < bestScore) {
+            bestScore = score;
+            bestTx = cx;
+            bestTy = cy;
+          }
+        }
+      }
+    }
+    if (bestTx >= 0) {
+      goalTx = bestTx;
+      goalTy = bestTy;
+    } else {
+      return { goalX: me.x, goalY: me.y, path: [], reachable: false };
+    }
+  }
+
+  const goalKey = goalTy * gridW + goalTx;
+  const finalX = snappedFromBlocked
+    ? goalTx + 0.5
+    : Math.max(goalTx + 0.22, Math.min(goalTx + 0.78, targetX));
+  const finalY = snappedFromBlocked
+    ? goalTy + 0.5
+    : Math.max(goalTy + 0.22, Math.min(goalTy + 0.78, targetY));
+
+  if (goalKey === startKey) {
+    return { goalX: finalX, goalY: finalY, path: [], reachable: true };
+  }
+
+  const total = gridW * gridH;
+  const visited = new Uint8Array(total);
+  const prev = new Int32Array(total);
+  prev.fill(-1);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  visited[startKey] = 1;
+  queue[tail++] = startKey;
+
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1]
+  ];
+  let found = false;
+  let closestKey = startKey;
+  let closestDist = Math.hypot(startTx - goalTx, startTy - goalTy);
+
+  while (head < tail) {
+    const cur = queue[head++];
+    if (cur === goalKey) {
+      found = true;
+      break;
+    }
+    const cx = cur % gridW;
+    const cy = (cur - cx) / gridW;
+    for (let d = 0; d < 4; d++) {
+      const nx = cx + dirs[d][0];
+      const ny = cy + dirs[d][1];
+      if (!isWalkableNavTile(grid, gridW, gridH, nx, ny, bombSet, startKey)) continue;
+      const nKey = ny * gridW + nx;
+      if (visited[nKey]) continue;
+      visited[nKey] = 1;
+      prev[nKey] = cur;
+      queue[tail++] = nKey;
+      const hd = Math.hypot(nx - goalTx, ny - goalTy);
+      if (hd < closestDist) {
+        closestDist = hd;
+        closestKey = nKey;
+      }
+    }
+  }
+
+  const endKey = found ? goalKey : closestKey;
+  if (endKey === startKey) {
+    return { goalX: finalX, goalY: finalY, path: [], reachable: false };
+  }
+
+  const rev = [];
+  let k = endKey;
+  while (k !== -1 && k !== startKey) {
+    const tx = k % gridW;
+    const ty = (k - tx) / gridW;
+    rev.push({ x: tx + 0.5, y: ty + 0.5, tx, ty });
+    k = prev[k];
+  }
+  rev.reverse();
+  if (found && rev.length > 0) {
+    const last = rev[rev.length - 1];
+    last.x = finalX;
+    last.y = finalY;
+  }
+  const endTx = endKey % gridW;
+  const endTy = (endKey - endTx) / gridW;
+  return {
+    goalX: found ? finalX : endTx + 0.5,
+    goalY: found ? finalY : endTy + 0.5,
+    path: rev,
+    reachable: found
+  };
+}
+
+function updateTouchNavigation(now) {
+  if (touchNav.mode === 'none') {
+    setTouchMoveDir(false, false, false, false);
+    return;
+  }
+  // Keyboard directional keys immediately take over if pressed
+  if (
+    keys.has('ArrowUp') || keys.has('ArrowDown') || keys.has('ArrowLeft') || keys.has('ArrowRight') ||
+    keys.has('KeyW') || keys.has('KeyS') || keys.has('KeyA') || keys.has('KeyD')
+  ) {
+    clearTouchNavigation();
+    return;
+  }
+
+  const src = state.isOnline ? state.onlineSnap : state.localRoom;
+  if (!src || (src.status !== 'playing' && src.status !== 'countdown')) {
+    clearTouchNavigation();
+    return;
+  }
+  const me = (src.players || []).find((p) => p.id === state.myId);
+  const meStatus = getPlayerState(me);
+  if (!me || meStatus === 'dead') {
+    clearTouchNavigation();
+    return;
+  }
+
+  let targetX = touchNav.goalX;
+  let targetY = touchNav.goalY;
+
+  if (touchNav.mode === 'drag') {
+    const w = renderer.screenToWorld?.(touchNav.clientX, touchNav.clientY);
+    if (!w) {
+      setTouchMoveDir(false, false, false, false);
+      return;
+    }
+    targetX = w.tileX;
+    targetY = w.tileY;
+    touchNav.goalX = targetX;
+    touchNav.goalY = targetY;
+  } else if (touchNav.mode === 'tap' && now > touchNav.expiresAt) {
+    clearTouchNavigation();
+    return;
+  }
+
+  const grid = src.grid;
+  const gridW = src.gridW || renderer.gridW || 15;
+  const gridH = src.gridH || renderer.gridH || 13;
+  if (!grid || grid.length < gridW * gridH) {
+    setTouchMoveDir(false, false, false, false);
+    return;
+  }
+
+  const nav = computeTouchPath(grid, gridW, gridH, src.bombs, me, targetX, targetY);
+  renderer.setTouchNavVisual?.({
+    x: nav.goalX,
+    y: nav.goalY,
+    mode: touchNav.mode,
+    path: nav.path
+  });
+
+  const path = nav.path;
+  const stopRadius = touchNav.mode === 'drag' ? 0.24 : 0.16;
+  const distToGoal = Math.hypot(nav.goalX - me.x, nav.goalY - me.y);
+
+  if (path.length === 0 && distToGoal <= stopRadius) {
+    if (touchNav.mode === 'tap') {
+      clearTouchNavigation();
+    } else {
+      setTouchMoveDir(false, false, false, false);
+    }
+    return;
+  }
+
+  if (path.length === 0 && !nav.reachable) {
+    if (touchNav.mode === 'tap') clearTouchNavigation();
+    else setTouchMoveDir(false, false, false, false);
+    return;
+  }
+
+  const wp = path.length > 0 ? path[0] : { x: nav.goalX, y: nav.goalY, tx: Math.floor(nav.goalX), ty: Math.floor(nav.goalY) };
+  const myTx = Math.floor(me.x);
+  const myTy = Math.floor(me.y);
+  const dx = wp.x - me.x;
+  const dy = wp.y - me.y;
+
+  let up = false;
+  let down = false;
+  let left = false;
+  let right = false;
+
+  if (path.length > 0 && (wp.tx !== myTx || wp.ty !== myTy)) {
+    const stepX = wp.tx - myTx;
+    const stepY = wp.ty - myTy;
+    if (stepX !== 0) {
+      const offY = (myTy + 0.5) - me.y;
+      if (Math.abs(offY) > 0.34) {
+        if (offY < 0) up = true;
+        else down = true;
+      } else {
+        if (stepX < 0) left = true;
+        else right = true;
+      }
+    } else if (stepY !== 0) {
+      const offX = (myTx + 0.5) - me.x;
+      if (Math.abs(offX) > 0.34) {
+        if (offX < 0) left = true;
+        else right = true;
+      } else {
+        if (stepY < 0) up = true;
+        else down = true;
+      }
+    }
+  } else if (Math.abs(dx) >= Math.abs(dy)) {
+    if (dx < -0.06) left = true;
+    else if (dx > 0.06) right = true;
+  } else {
+    if (dy < -0.06) up = true;
+    else if (dy > 0.06) down = true;
+  }
+
+  setTouchMoveDir(up, down, left, right);
+}
+
+(function initDirectCanvasTouch() {
+  if (!canvas) return;
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (hud.el.gameView.hidden) return;
+    if (!state.isMobileLayout && e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    if (hud.el.sideHud?.classList.contains('drawer-open')) return;
     e.preventDefault();
     audio.unlock();
-    if (activePointerId !== null) return;
-    activePointerId = e.pointerId;
-    try { joyEl.setPointerCapture(e.pointerId); } catch (_) {}
-    const rect = baseEl.getBoundingClientRect();
-    centerX = rect.left + rect.width / 2;
-    centerY = rect.top + rect.height / 2;
-    joyEl.classList.add('active');
-    applyPointer(e.clientX, e.clientY);
+    dismissTouchHint();
+
+    if (touchNav.activePointerId !== null) return;
+    const w = renderer.screenToWorld?.(e.clientX, e.clientY);
+    if (!w) return;
+
+    touchNav.activePointerId = e.pointerId;
+    touchNav.downClientX = e.clientX;
+    touchNav.downClientY = e.clientY;
+    touchNav.clientX = e.clientX;
+    touchNav.clientY = e.clientY;
+    touchNav.downAt = performance.now();
+    touchNav.dragged = false;
+    touchNav.mode = 'drag';
+    touchNav.goalX = w.tileX;
+    touchNav.goalY = w.tileY;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   });
 
-  joyEl.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== activePointerId) return;
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== touchNav.activePointerId) return;
     e.preventDefault();
-    applyPointer(e.clientX, e.clientY);
+    touchNav.clientX = e.clientX;
+    touchNav.clientY = e.clientY;
+    if (!touchNav.dragged && Math.hypot(e.clientX - touchNav.downClientX, e.clientY - touchNav.downClientY) >= 20) {
+      touchNav.dragged = true;
+    }
   });
 
-  const endPointer = (e) => {
-    if (e.pointerId !== activePointerId) return;
-    resetJoystickVisual();
+  const endCanvasPointer = (e) => {
+    if (e.pointerId !== touchNav.activePointerId) return;
+    const elapsed = performance.now() - touchNav.downAt;
+    const wasQuickTap = e.type === 'pointerup' && !touchNav.dragged && elapsed < 280;
+    touchNav.activePointerId = null;
+
+    if (wasQuickTap) {
+      const w = renderer.screenToWorld?.(e.clientX, e.clientY);
+      const src = state.isOnline ? state.onlineSnap : state.localRoom;
+      const me = src?.players?.find((p) => p.id === state.myId);
+      if (w && me && Math.hypot(w.tileX - me.x, w.tileY - me.y) < 0.55) {
+        clearTouchNavigation();
+        return;
+      }
+      if (w) {
+        touchNav.mode = 'tap';
+        touchNav.goalX = w.tileX;
+        touchNav.goalY = w.tileY;
+        touchNav.expiresAt = performance.now() + 6500;
+        return;
+      }
+    }
+    clearTouchNavigation();
   };
 
-  joyEl.addEventListener('pointerup', endPointer);
-  joyEl.addEventListener('pointercancel', endPointer);
-  joyEl.addEventListener('lostpointercapture', endPointer);
+  canvas.addEventListener('pointerup', endCanvasPointer);
+  canvas.addEventListener('pointercancel', endCanvasPointer);
+  canvas.addEventListener('lostpointercapture', endCanvasPointer);
 })();
 
 // Mobile Touch Action Pads (Bomb, Ultimate [R], Remote [X], Throw [F], Needle [E], Dart [Q])
@@ -980,14 +1308,20 @@ function loop(now) {
     snap = state.onlineSnap;
     map = MAPS[snap.mapIndex] || MAPS[0];
     if (snap.status === 'playing' || snap.status === 'countdown') {
+      updateTouchNavigation(now);
       net.sendInput(buildInput(now));
+    } else {
+      clearTouchNavigation();
     }
   } else if (state.localRoom) {
     const room = state.localRoom;
     state.accumulator += dt;
     while (state.accumulator >= Engine.DT) {
       if (room.status === 'playing' || room.status === 'countdown') {
+        updateTouchNavigation(now);
         Engine.setPlayerInput(room, state.myId, buildInput(now));
+      } else {
+        clearTouchNavigation();
       }
       const prev = room.status;
       Engine.tick(room, Engine.DT);

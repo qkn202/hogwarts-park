@@ -392,6 +392,7 @@ export class BoomRenderer {
     this.lastRenderStatus = '';
     this.spectateTargetId = null;
     this.lastFollowId = null;
+    this.touchNavVisual = null;
 
     // Tactical Wall FX Timers (Reinforced crack shake, Magic Wall beam pass glow, Bludger Bumper spring recoil!)
     this.wallCrackTimers = new Map();
@@ -482,6 +483,7 @@ export class BoomRenderer {
     this.lastCameraKey = '';
     this.spectateTargetId = null;
     this.lastFollowId = null;
+    this.touchNavVisual = null;
   }
 
   resetInterpolation() {
@@ -527,6 +529,76 @@ export class BoomRenderer {
     this.mobileZoomMode = zoomMode === 'fit' ? 'fit' : 'zoom';
     if (cssW > 0) this.viewportCssW = cssW;
     if (cssH > 0) this.viewportCssH = cssH;
+  }
+
+  setTouchNavVisual(visual) {
+    this.touchNavVisual = visual || null;
+  }
+
+  screenToWorld(clientX, clientY) {
+    if (!this.canvas) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const nx = (clientX - rect.left) / rect.width;
+    const ny = (clientY - rect.top) / rect.height;
+    const viewW = this.viewW || CANVAS_W;
+    const viewH = this.viewH || CANVAS_H;
+    const worldPxX = this.camX + nx * viewW;
+    const worldPxY = this.camY + ny * viewH;
+    const tileX = Math.max(0.1, Math.min((this.gridW || GRID_W) - 0.1, worldPxX / TILE_PX));
+    const tileY = Math.max(0.1, Math.min((this.gridH || GRID_H) - 0.1, (worldPxY - TOP_PAD) / TILE_PX));
+    return { worldPxX, worldPxY, tileX, tileY };
+  }
+
+  renderTouchNavIndicator(ctx) {
+    const nav = this.touchNavVisual;
+    if (!nav) return;
+    const tx = nav.x * TILE_PX;
+    const ty = TOP_PAD + nav.y * TILE_PX;
+    const isDrag = nav.mode === 'drag';
+    const pulse = (this.clock * 2.4) % 1;
+
+    ctx.save();
+    // Subtle glowing magic path breadcrumbs for Tap-to-Move around obstacles
+    if (!isDrag && Array.isArray(nav.path) && nav.path.length >= 2) {
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.56)';
+      ctx.strokeStyle = 'rgba(12, 74, 110, 0.45)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < nav.path.length - 1; i++) {
+        const pt = nav.path[i];
+        const bx = pt.x * TILE_PX;
+        const by = TOP_PAD + pt.y * TILE_PX;
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Expanding translucent touch ripple ring
+    const rippleR = 9 + pulse * 13;
+    ctx.strokeStyle = isDrag
+      ? `rgba(254, 240, 138, ${(1 - pulse) * 0.72})`
+      : `rgba(56, 242, 255, ${(1 - pulse) * 0.78})`;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(tx, ty, rippleR, rippleR * 0.68, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner crisp glowing destination ring & center jewel
+    ctx.fillStyle = isDrag ? 'rgba(250, 204, 21, 0.18)' : 'rgba(56, 189, 248, 0.2)';
+    ctx.strokeStyle = isDrag ? '#fde047' : '#38f2ff';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(tx, ty, 11, 7.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(tx, ty, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   syncRenderViewport(worldW, worldH) {
@@ -5710,6 +5782,9 @@ export class BoomRenderer {
 
     // 2c. Boss Special Attack Telegraphs on arena floor (Dementor blink, Horntail flame lanes, Voldemort Avada cross)
     this.renderBossTelegraph(ctx, snap.boss, grid, gridW, gridH);
+
+    // 2d. Direct-Touch Destination Waypoint Ring & Path Breadcrumbs (Mobile Touch Navigation)
+    this.renderTouchNavIndicator(ctx);
 
     // 3. Sudden Death Falling Block Warning Shadows (culled!)
     for (const fb of snap.fallingBlocks || []) {
