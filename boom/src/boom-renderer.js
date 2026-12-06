@@ -550,17 +550,30 @@ export class BoomRenderer {
     return { worldPxX, worldPxY, tileX, tileY };
   }
 
+  clientToView(clientX, clientY) {
+    if (!this.canvas) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const viewW = this.viewW || CANVAS_W;
+    const viewH = this.viewH || CANVAS_H;
+    return {
+      x: ((clientX - rect.left) / rect.width) * viewW,
+      y: ((clientY - rect.top) / rect.height) * viewH,
+      scaleX: viewW / rect.width,
+      scaleY: viewH / rect.height
+    };
+  }
+
   renderTouchNavIndicator(ctx) {
     const nav = this.touchNavVisual;
-    if (!nav) return;
+    if (!nav || nav.mode === 'swipe') return;
     const tx = nav.x * TILE_PX;
     const ty = TOP_PAD + nav.y * TILE_PX;
-    const isDrag = nav.mode === 'drag';
     const pulse = (this.clock * 2.4) % 1;
 
     ctx.save();
     // Subtle glowing magic path breadcrumbs for Tap-to-Move around obstacles
-    if (!isDrag && Array.isArray(nav.path) && nav.path.length >= 2) {
+    if (Array.isArray(nav.path) && nav.path.length >= 2) {
       ctx.fillStyle = 'rgba(125, 211, 252, 0.56)';
       ctx.strokeStyle = 'rgba(12, 74, 110, 0.45)';
       ctx.lineWidth = 1;
@@ -577,17 +590,15 @@ export class BoomRenderer {
 
     // Expanding translucent touch ripple ring
     const rippleR = 9 + pulse * 13;
-    ctx.strokeStyle = isDrag
-      ? `rgba(254, 240, 138, ${(1 - pulse) * 0.72})`
-      : `rgba(56, 242, 255, ${(1 - pulse) * 0.78})`;
+    ctx.strokeStyle = `rgba(56, 242, 255, ${(1 - pulse) * 0.78})`;
     ctx.lineWidth = 2.0;
     ctx.beginPath();
     ctx.ellipse(tx, ty, rippleR, rippleR * 0.68, 0, 0, Math.PI * 2);
     ctx.stroke();
 
     // Inner crisp glowing destination ring & center jewel
-    ctx.fillStyle = isDrag ? 'rgba(250, 204, 21, 0.18)' : 'rgba(56, 189, 248, 0.2)';
-    ctx.strokeStyle = isDrag ? '#fde047' : '#38f2ff';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+    ctx.strokeStyle = '#38f2ff';
     ctx.lineWidth = 2.0;
     ctx.beginPath();
     ctx.ellipse(tx, ty, 11, 7.6, 0, 0, Math.PI * 2);
@@ -598,6 +609,96 @@ export class BoomRenderer {
     ctx.beginPath();
     ctx.arc(tx, ty, 2.8, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  renderFloatingSwipeCompass(ctx, viewW, viewH) {
+    const nav = this.touchNavVisual;
+    if (!nav || nav.mode !== 'swipe') return;
+    const anchor = this.clientToView(nav.anchorClientX, nav.anchorClientY);
+    const finger = this.clientToView(nav.fingerClientX, nav.fingerClientY);
+    if (!anchor || !finger) return;
+
+    const avgScale = (anchor.scaleX + anchor.scaleY) * 0.5;
+    const ringR = Math.max(20, Math.min(34, (nav.radiusPx || 26) * avgScale));
+    const ax = Math.max(ringR + 6, Math.min(viewW - ringR - 6, anchor.x));
+    const ay = Math.max(ringR + 6, Math.min(viewH - ringR - 6, anchor.y));
+
+    const dx = finger.x - anchor.x;
+    const dy = finger.y - anchor.y;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, ringR * 0.54);
+    const kx = dist > 0.001 ? ax + (dx / dist) * clamped : ax;
+    const ky = dist > 0.001 ? ay + (dy / dist) * clamped : ay;
+
+    ctx.save();
+    // Minimal translucent floating anchor ring (appears only while thumb slides, vanishes on lift)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.44)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(ax, ay, ringR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 4 cardinal micro-chevrons (active locked dir = gold, queued corner Turn Buffer = cyan)
+    const cardinals = [
+      { id: 'up', vx: 0, vy: -1 },
+      { id: 'down', vx: 0, vy: 1 },
+      { id: 'left', vx: -1, vy: 0 },
+      { id: 'right', vx: 1, vy: 0 }
+    ];
+    const chevDist = ringR * 0.78;
+    for (const c of cardinals) {
+      const isActive = nav.activeDir === c.id;
+      const isBuffered = nav.bufferedDir === c.id;
+      const tipX = ax + c.vx * (chevDist + (isActive ? 4.4 : 2.8));
+      const tipY = ay + c.vy * (chevDist + (isActive ? 4.4 : 2.8));
+      const baseX = ax + c.vx * (chevDist - 1.6);
+      const baseY = ay + c.vy * (chevDist - 1.6);
+      const px = -c.vy;
+      const py = c.vx;
+      const halfW = isActive || isBuffered ? 4.2 : 3.0;
+
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(baseX + px * halfW, baseY + py * halfW);
+      ctx.lineTo(baseX - px * halfW, baseY - py * halfW);
+      ctx.closePath();
+
+      if (isActive) {
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.lineWidth = 1.25;
+        ctx.fill();
+        ctx.stroke();
+      } else if (isBuffered) {
+        ctx.fillStyle = '#38f2ff';
+        ctx.strokeStyle = 'rgba(12, 74, 110, 0.85)';
+        ctx.lineWidth = 1.25;
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.34)';
+        ctx.fill();
+      }
+    }
+
+    // Subtle tether + glowing thumb orb cleanly inside the chevron track
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(kx, ky);
+    ctx.stroke();
+
+    ctx.fillStyle = nav.bufferedDir ? 'rgba(56, 242, 255, 0.90)' : 'rgba(253, 224, 71, 0.90)';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -7658,6 +7759,9 @@ export class BoomRenderer {
 
     // End world-camera transform so screen-space overlays lock cleanly to viewport (0..viewW, 0..viewH)
     ctx.restore();
+
+    // 10b. Minimal Floating Dynamic Anchor Swipe Compass (screen-space, vanishes immediately on thumb lift)
+    this.renderFloatingSwipeCompass(ctx, viewW, viewH);
 
     // 11. Optional 'vivid' Warm Sunlight Vignette Overlay (toggle with KeyP)
     if (this.mode === 'vivid') {

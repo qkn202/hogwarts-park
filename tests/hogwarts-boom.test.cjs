@@ -2309,3 +2309,132 @@ test('v16.4 AAA QA Regression: snapshot bomb ownerId, /favicon.svg route, HTTP 4
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v16.5 PC-Feel Mobile Steering: Dynamic Floating Anchor 90deg/180deg turns, Quick-Tap isolation & Safe Turn Buffering', async () => {
+  const { pathToFileURL } = require('node:url');
+  const steer = await import(pathToFileURL(path.join(__dirname, '..', 'boom', 'shared', 'mobile-steer.mjs')).href);
+  const { createDynamicSwipeController, resolveBufferedTurn, dirToFlags } = steer;
+
+  // 1. Quick Tap (< 10px jitter, < 280ms) stays stationary during touch and triggers Tap-to-Move on release
+  const ctrl = createDynamicSwipeController();
+  ctrl.begin(120, 400, 1000);
+  const jitter = ctrl.move(125, 403, 1040);
+  assert.equal(jitter.engaged, false, 'Micro finger jitter < 10px does not trigger swipe');
+  assert.equal(ctrl.getVisualState(), null, 'No floating compass shown during quick tap');
+  const tapEnd = ctrl.end(1120, false);
+  assert.equal(tapEnd.wasQuickTap, true, 'Clean short tap qualifies as Tap-to-Move');
+
+  // 2. Long swipe right -> instant 90deg L-turn UP (only 14px!) -> instant 90deg LEFT (only 14px!) -> instant 180deg RIGHT!
+  ctrl.begin(80, 420, 2000);
+  let r = ctrl.move(92, 420, 2020);
+  assert.equal(r.engaged, true);
+  assert.equal(r.dir, 'right', '12px rightward nudge immediately locks right');
+
+  // Slide far right (180px across screen) — floating anchor must follow within 26px radius
+  for (let x = 100; x <= 260; x += 16) {
+    r = ctrl.move(x, 420, 2020 + x);
+  }
+  assert.equal(r.dir, 'right');
+  const vis = ctrl.getVisualState();
+  assert.ok(vis && Math.hypot(vis.fingerClientX - vis.anchorClientX, vis.fingerClientY - vis.anchorClientY) <= 26.1, 'Dynamic anchor tethers smoothly behind thumb');
+
+  // Sudden 90deg L-turn UP with just 14px thumb bend!
+  r = ctrl.move(260, 406, 2320);
+  assert.equal(r.dir, 'up', '14px upward flick triggers instant 90deg L-turn without recrossing origin');
+  assert.equal(r.prevDir, 'right');
+  assert.equal(r.changed, true);
+
+  // Follow immediately with 14px LEFT bend (tight U-dodge around a 1-tile pillar!)
+  r = ctrl.move(246, 406, 2360);
+  assert.equal(r.dir, 'left', 'Immediate 14px leftward flick completes tight right->up->left dodge');
+  assert.equal(r.prevDir, 'up');
+
+  // Emergency 180deg U-turn RIGHT with just 14px reversal!
+  r = ctrl.move(260, 406, 2400);
+  assert.equal(r.dir, 'right', '14px reversal triggers instant 180deg U-turn to dodge bombs');
+
+  // Lifting finger ends swipe cleanly (NOT quick tap)
+  const lift = ctrl.end(2450, false);
+  assert.equal(lift.wasQuickTap, false);
+  assert.equal(ctrl.getVisualState(), null);
+
+  // 3. Smart Corridor Turn Buffering around pillar (2,2) into open corner (3,3)->(3,2)
+  const openSet = new Set(['2,3', '3,3', '3,2', '4,3']);
+  const isSafe = (tx, ty) => openSet.has(`${tx},${ty}`);
+
+  // Player running right at x=2.55 flicks UP early -> buffered as 'right' to glide past pillar (2,2)!
+  const earlyTurn = resolveBufferedTurn({
+    wantDir: 'up',
+    prevDir: 'right',
+    lastDirChangeAt: 5000,
+    now: 5080,
+    playerX: 2.55,
+    playerY: 3.5,
+    gridW: 15,
+    gridH: 13,
+    isSafeWalkable: isSafe
+  });
+  assert.equal(earlyTurn.outDir, 'right', 'Early turn before pillar smoothly continues right toward corner');
+  assert.equal(earlyTurn.buffered, true);
+  assert.deepEqual(dirToFlags(earlyTurn.outDir), { up: false, down: false, left: false, right: true });
+
+  // Once player crosses into corner tile (3,3), immediately snaps UP into open alley (3,2)!
+  const atCorner = resolveBufferedTurn({
+    wantDir: 'up',
+    prevDir: 'right',
+    lastDirChangeAt: 5000,
+    now: 5140,
+    playerX: 3.05,
+    playerY: 3.5,
+    gridW: 15,
+    gridH: 13,
+    isSafeWalkable: isSafe
+  });
+  assert.equal(atCorner.outDir, 'up', 'Snaps immediately to UP as soon as open alley tile is reached');
+  assert.equal(atCorner.buffered, false);
+
+  // Safety guard: if corner tile (3,3) has a bomb/splash (not safe), NEVER auto-glide into danger!
+  const blockedCorner = resolveBufferedTurn({
+    wantDir: 'up',
+    prevDir: 'right',
+    lastDirChangeAt: 5000,
+    now: 5080,
+    playerX: 2.55,
+    playerY: 3.5,
+    gridW: 15,
+    gridH: 13,
+    isSafeWalkable: (tx, ty) => tx !== 3 || ty !== 3 ? isSafe(tx, ty) : false
+  });
+  assert.equal(blockedCorner.outDir, 'up', 'Refuses to buffer forward into a bomb/splash-blocked corner');
+  assert.equal(blockedCorner.buffered, false);
+
+  // Dead-end guard: if (3,2) is solid, turn UP immediately (allows aiming Magic Dart / kicking bomb)
+  const noAlley = resolveBufferedTurn({
+    wantDir: 'up',
+    prevDir: 'right',
+    lastDirChangeAt: 5000,
+    now: 5080,
+    playerX: 2.55,
+    playerY: 3.5,
+    gridW: 15,
+    gridH: 13,
+    isSafeWalkable: (tx, ty) => (tx === 3 && ty === 2 ? false : isSafe(tx, ty))
+  });
+  assert.equal(noAlley.outDir, 'up', 'Turns immediately when no open alley exists ahead');
+  assert.equal(noAlley.buffered, false);
+
+  // Expiry guard: after 300ms window, stops buffering
+  const expired = resolveBufferedTurn({
+    wantDir: 'up',
+    prevDir: 'right',
+    lastDirChangeAt: 5000,
+    now: 5350,
+    playerX: 2.55,
+    playerY: 3.5,
+    gridW: 15,
+    gridH: 13,
+    isSafeWalkable: isSafe
+  });
+  assert.equal(expired.outDir, 'up');
+  assert.equal(expired.buffered, false);
+});

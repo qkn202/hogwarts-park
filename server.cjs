@@ -234,7 +234,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         return json(res, 405, { error: 'Method not allowed' });
       }
-      const payload = JSON.stringify({ ok: true, game: 'hogwarts-boom-online', version: '16.4.0', rooms: boomRooms.size });
+      const payload = JSON.stringify({ ok: true, game: 'hogwarts-boom-online', version: '16.5.0', rooms: boomRooms.size });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*'

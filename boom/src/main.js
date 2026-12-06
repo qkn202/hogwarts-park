@@ -1,9 +1,14 @@
-// HOGWARTS BOOM ONLINE — Main Loop, Direct-Touch Navigation, 8-Theme Audio, WS/SSE & PWA (v16.4)
+// HOGWARTS BOOM ONLINE — Main Loop, PC-Feel Mobile Steering, 8-Theme Audio, WS/SSE & PWA (v16.5)
 import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID, TILE } from '../shared/catalog.mjs?v=15.1';
 import { MAPS } from '../shared/maps.mjs?v=15.1';
 import * as Engine from '../shared/boom-engine.mjs?v=16.4';
+import {
+  createDynamicSwipeController,
+  resolveBufferedTurn,
+  dirToFlags
+} from '../shared/mobile-steer.mjs?v=16.5';
 import * as BoomSprites from './boom-sprites.js?v=16.2';
-import { BoomRenderer } from './boom-renderer.js?v=16.3';
+import { BoomRenderer } from './boom-renderer.js?v=16.5';
 import { BoomAudio } from './audio.js?v=16.1';
 import { BoomNetClient } from './net.js?v=15.1';
 import { BoomHUD } from './hud.js?v=16.4';
@@ -786,19 +791,18 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => clearAllInputs());
 
-// Mobile Direct-Touch In-Game Movement (Tap-to-Move smart BFS pathfinding + Hold/Drag live steering directly on canvas!)
+// Mobile PC-Feel Direct-Touch Movement:
+// 1. Dynamic Floating Anchor 4-Way Swipe (instant 90deg L-turns & 180deg U-turns anywhere on canvas)
+// 2. Hybrid Quick-Tap (smart zero-GC BFS pathfinding to tapped tile)
+// 3. Smart Corridor Turn Buffering (glides cleanly around pillar corners without snagging)
+const swipeSteer = createDynamicSwipeController();
 const touchNav = {
   activePointerId: null,
-  downClientX: 0,
-  downClientY: 0,
-  clientX: 0,
-  clientY: 0,
-  downAt: 0,
-  dragged: false,
-  mode: 'none', // 'none' | 'drag' | 'tap'
+  mode: 'none', // 'none' | 'pending' | 'swipe' | 'tap'
   goalX: 0,
   goalY: 0,
   expiresAt: 0,
+  lastHapticAt: 0,
   hintDismissed: false
 };
 
@@ -837,8 +841,8 @@ function setTouchMoveDir(up, down, left, right) {
 clearTouchNavigation = () => {
   touchNav.activePointerId = null;
   touchNav.mode = 'none';
-  touchNav.dragged = false;
   touchNav.expiresAt = 0;
+  swipeSteer.reset();
   setTouchMoveDir(false, false, false, false);
   renderer.setTouchNavVisual?.(null);
 };
@@ -859,30 +863,14 @@ function isWalkableNavTile(grid, gridW, gridH, tx, ty, blockedSet, startKey) {
   return true;
 }
 
-// Reusable zero-GC BFS scratch buffers (resized only if grid dimensions grow)
+// Reusable zero-GC BFS & Turn-Buffer scratch buffers (resized only if grid dimensions grow)
 let navBufCap = 0;
 let navVisited = new Uint8Array(0);
 let navPrev = new Int32Array(0);
 let navQueue = new Int32Array(0);
 const navBlockedSet = new Set();
 
-function ensureNavScratch(total) {
-  if (navBufCap < total) {
-    navBufCap = total;
-    navVisited = new Uint8Array(total);
-    navPrev = new Int32Array(total);
-    navQueue = new Int32Array(total);
-  } else {
-    navVisited.fill(0, 0, total);
-  }
-  navPrev.fill(-1, 0, total);
-}
-
-function computeTouchPath(grid, gridW, gridH, bombs, totems, me, targetX, targetY) {
-  const startTx = Math.max(0, Math.min(gridW - 1, Math.floor(me.x)));
-  const startTy = Math.max(0, Math.min(gridH - 1, Math.floor(me.y)));
-  const startKey = startTy * gridW + startTx;
-
+function populateDynamicBlockers(gridW, gridH, bombs, totems, splashes = null) {
   navBlockedSet.clear();
   for (let i = 0; i < (bombs?.length || 0); i++) {
     const b = bombs[i];
@@ -902,6 +890,36 @@ function computeTouchPath(grid, gridW, gridH, bombs, totems, me, targetX, target
       navBlockedSet.add(tty * gridW + ttx);
     }
   }
+  // Active water splashes (used by Turn Buffer so it never auto-glides a player into danger)
+  for (let i = 0; i < (splashes?.length || 0); i++) {
+    const sp = splashes[i];
+    if (!sp) continue;
+    const stx = Math.floor(sp.x);
+    const sty = Math.floor(sp.y);
+    if (stx >= 0 && stx < gridW && sty >= 0 && sty < gridH) {
+      navBlockedSet.add(sty * gridW + stx);
+    }
+  }
+}
+
+function ensureNavScratch(total) {
+  if (navBufCap < total) {
+    navBufCap = total;
+    navVisited = new Uint8Array(total);
+    navPrev = new Int32Array(total);
+    navQueue = new Int32Array(total);
+  } else {
+    navVisited.fill(0, 0, total);
+  }
+  navPrev.fill(-1, 0, total);
+}
+
+function computeTouchPath(grid, gridW, gridH, bombs, totems, me, targetX, targetY) {
+  const startTx = Math.max(0, Math.min(gridW - 1, Math.floor(me.x)));
+  const startTy = Math.max(0, Math.min(gridH - 1, Math.floor(me.y)));
+  const startKey = startTy * gridW + startTx;
+
+  populateDynamicBlockers(gridW, gridH, bombs, totems);
 
   let goalTx = Math.max(0, Math.min(gridW - 1, Math.floor(targetX)));
   let goalTy = Math.max(0, Math.min(gridH - 1, Math.floor(targetY)));
@@ -1023,7 +1041,7 @@ function computeTouchPath(grid, gridW, gridH, bombs, totems, me, targetX, target
 }
 
 function updateTouchNavigation(now) {
-  if (touchNav.mode === 'none') {
+  if (touchNav.mode === 'none' || touchNav.mode === 'pending') {
     setTouchMoveDir(false, false, false, false);
     return;
   }
@@ -1053,24 +1071,6 @@ function updateTouchNavigation(now) {
     return;
   }
 
-  let targetX = touchNav.goalX;
-  let targetY = touchNav.goalY;
-
-  if (touchNav.mode === 'drag') {
-    const w = renderer.screenToWorld?.(touchNav.clientX, touchNav.clientY);
-    if (!w) {
-      setTouchMoveDir(false, false, false, false);
-      return;
-    }
-    targetX = w.tileX;
-    targetY = w.tileY;
-    touchNav.goalX = targetX;
-    touchNav.goalY = targetY;
-  } else if (touchNav.mode === 'tap' && now > touchNav.expiresAt) {
-    clearTouchNavigation();
-    return;
-  }
-
   const grid = src.grid;
   const gridW = src.gridW || renderer.gridW || 15;
   const gridH = src.gridH || renderer.gridH || 13;
@@ -1079,32 +1079,72 @@ function updateTouchNavigation(now) {
     return;
   }
 
+  // Mode A: PC-Feel Dynamic Floating Anchor 4-Way Swipe + Smart Corridor Turn Buffering
+  if (touchNav.mode === 'swipe') {
+    const steerVis = swipeSteer.getVisualState();
+    const wantDir = swipeSteer.state.dir;
+    if (!steerVis || !wantDir) {
+      setTouchMoveDir(false, false, false, false);
+      renderer.setTouchNavVisual?.(null);
+      return;
+    }
+
+    const startTx = Math.max(0, Math.min(gridW - 1, Math.floor(me.x)));
+    const startTy = Math.max(0, Math.min(gridH - 1, Math.floor(me.y)));
+    const startKey = startTy * gridW + startTx;
+    populateDynamicBlockers(gridW, gridH, src.bombs, src.adventure?.totems, src.splashes);
+
+    const { outDir, buffered } = resolveBufferedTurn({
+      wantDir,
+      prevDir: swipeSteer.state.prevDir,
+      lastDirChangeAt: swipeSteer.state.lastDirChangeAt,
+      now,
+      playerX: me.x,
+      playerY: me.y,
+      gridW,
+      gridH,
+      isSafeWalkable: (tx, ty) => isWalkableNavTile(grid, gridW, gridH, tx, ty, navBlockedSet, startKey)
+    });
+
+    const flags = dirToFlags(outDir);
+    setTouchMoveDir(flags.up, flags.down, flags.left, flags.right);
+    renderer.setTouchNavVisual?.({
+      mode: 'swipe',
+      anchorClientX: steerVis.anchorClientX,
+      anchorClientY: steerVis.anchorClientY,
+      fingerClientX: steerVis.fingerClientX,
+      fingerClientY: steerVis.fingerClientY,
+      radiusPx: steerVis.radiusPx,
+      activeDir: outDir,
+      bufferedDir: buffered ? wantDir : null
+    });
+    return;
+  }
+
+  // Mode B: Quick-Tap Hands-Free BFS Pathfinding
+  if (touchNav.mode === 'tap' && now > touchNav.expiresAt) {
+    clearTouchNavigation();
+    return;
+  }
+
+  const targetX = touchNav.goalX;
+  const targetY = touchNav.goalY;
   const nav = computeTouchPath(grid, gridW, gridH, src.bombs, src.adventure?.totems, me, targetX, targetY);
   renderer.setTouchNavVisual?.({
     x: nav.goalX,
     y: nav.goalY,
-    mode: touchNav.mode,
+    mode: 'tap',
     path: nav.path
   });
 
   const path = nav.path;
   // Slightly gentler arrival/deadzone tolerance online to prevent RTT oscillation
-  const stopRadius = touchNav.mode === 'drag' ? 0.24 : (state.isOnline ? 0.22 : 0.16);
+  const stopRadius = state.isOnline ? 0.22 : 0.16;
   const axisDeadzone = state.isOnline ? 0.09 : 0.06;
   const distToGoal = Math.hypot(nav.goalX - me.x, nav.goalY - me.y);
 
-  if (path.length === 0 && distToGoal <= stopRadius) {
-    if (touchNav.mode === 'tap') {
-      clearTouchNavigation();
-    } else {
-      setTouchMoveDir(false, false, false, false);
-    }
-    return;
-  }
-
-  if (path.length === 0 && !nav.reachable) {
-    if (touchNav.mode === 'tap') clearTouchNavigation();
-    else setTouchMoveDir(false, false, false, false);
+  if ((path.length === 0 && distToGoal <= stopRadius) || (path.length === 0 && !nav.reachable)) {
+    clearTouchNavigation();
     return;
   }
 
@@ -1164,40 +1204,39 @@ function updateTouchNavigation(now) {
     dismissTouchHint();
 
     if (touchNav.activePointerId !== null) return;
-    const w = renderer.screenToWorld?.(e.clientX, e.clientY);
-    if (!w) return;
 
+    // Immediately pause any ongoing Tap-to-Move auto-walk on new touch for instant stop/steer safety
     touchNav.activePointerId = e.pointerId;
-    touchNav.downClientX = e.clientX;
-    touchNav.downClientY = e.clientY;
-    touchNav.clientX = e.clientX;
-    touchNav.clientY = e.clientY;
-    touchNav.downAt = performance.now();
-    touchNav.dragged = false;
-    touchNav.mode = 'drag';
-    touchNav.goalX = w.tileX;
-    touchNav.goalY = w.tileY;
+    touchNav.mode = 'pending';
+    touchNav.expiresAt = 0;
+    setTouchMoveDir(false, false, false, false);
+    renderer.setTouchNavVisual?.(null);
+    swipeSteer.begin(e.clientX, e.clientY, performance.now());
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   });
 
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId !== touchNav.activePointerId) return;
     e.preventDefault();
-    touchNav.clientX = e.clientX;
-    touchNav.clientY = e.clientY;
-    if (!touchNav.dragged && Math.hypot(e.clientX - touchNav.downClientX, e.clientY - touchNav.downClientY) >= 20) {
-      touchNav.dragged = true;
+    const now = performance.now();
+    const res = swipeSteer.move(e.clientX, e.clientY, now);
+    if (res.engaged) {
+      touchNav.mode = 'swipe';
+      if (res.changed && now - touchNav.lastHapticAt >= 55) {
+        touchNav.lastHapticAt = now;
+        audio.vibrate(5);
+      }
     }
   });
 
   const endCanvasPointer = (e) => {
     if (e.pointerId !== touchNav.activePointerId) return;
-    const elapsed = performance.now() - touchNav.downAt;
-    const wasQuickTap = e.type === 'pointerup' && !touchNav.dragged && elapsed < 280;
+    const now = performance.now();
+    const { wasQuickTap, tapX, tapY } = swipeSteer.end(now, e.type !== 'pointerup');
     touchNav.activePointerId = null;
 
     if (wasQuickTap) {
-      const w = renderer.screenToWorld?.(e.clientX, e.clientY);
+      const w = renderer.screenToWorld?.(tapX, tapY);
       const src = state.isOnline ? state.onlineSnap : state.localRoom;
       const me = src?.players?.find((p) => p.id === state.myId);
       if (w && me && Math.hypot(w.tileX - me.x, w.tileY - me.y) < 0.55) {
@@ -1208,7 +1247,7 @@ function updateTouchNavigation(now) {
         touchNav.mode = 'tap';
         touchNav.goalX = w.tileX;
         touchNav.goalY = w.tileY;
-        touchNav.expiresAt = performance.now() + 6500;
+        touchNav.expiresAt = now + 6500;
         return;
       }
     }
