@@ -1,14 +1,28 @@
-// HOGWARTS BOOM ONLINE v16.3 — Subpath-Safe PWA Service Worker
+// HOGWARTS BOOM ONLINE v16.4 — Subpath-Safe PWA Service Worker
 // Never intercepts /api/* (REST, SSE, WebSocket) or sw.js.
-// Network-first for HTML/CSS/JS/shared; Stale-While-Revalidate for assets/*.png|webp & favicon.svg.
+// Network-first for HTML/CSS/JS/shared (with ignoreSearch offline fallback); Stale-While-Revalidate for assets/*.png|webp & favicon.svg.
 
-const CACHE_NAME = 'hogwarts-boom-v16.3';
+const CACHE_NAME = 'hogwarts-boom-v16.4';
 const SHELL_PRECACHE = [
   './',
   './index.html',
   './style.css',
   './manifest.webmanifest',
-  './favicon.svg'
+  './favicon.svg',
+  './src/main.js',
+  './src/hud.js',
+  './src/boom-renderer.js',
+  './src/boom-sprites.js',
+  './src/audio.js',
+  './src/net.js',
+  './src/asset-loader.js',
+  './src/adventure-store.js',
+  './src/pixel-lib.js',
+  './shared/boom-engine.mjs',
+  './shared/catalog.mjs',
+  './shared/maps.mjs',
+  './shared/adventure-data.mjs',
+  './shared/adventure-stages.mjs'
 ];
 
 function relPathname(pathname) {
@@ -66,7 +80,7 @@ async function networkFirst(request) {
     }
     return response;
   } catch (_) {
-    const cached = await cache.match(request);
+    const cached = (await cache.match(request)) || (await cache.match(request, { ignoreSearch: true }));
     if (cached) return cached;
     if (request.mode === 'navigate') {
       const fallback = (await cache.match('./index.html')) || (await cache.match('./'));
@@ -81,7 +95,7 @@ async function networkFirst(request) {
 
 async function staleWhileRevalidate(request, event) {
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
+  const cached = (await cache.match(request)) || (await cache.match(request, { ignoreSearch: true }));
   const fetchPromise = fetch(request)
     .then((response) => {
       if (response && response.ok && response.type === 'basic') {

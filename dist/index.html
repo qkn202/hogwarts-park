@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./style.css?v=16.3" />
+  <link rel="stylesheet" href="./style.css?v=16.4" />
 </head>
 <body>
   <div id="app">
@@ -104,28 +104,28 @@
 
               <!-- AAA 4-Boss Visual Selector (shown ONLY in Boss Raid mode!) -->
               <div id="boss-picker-bar" class="boss-picker-bar aaa-boss-grid" hidden role="radiogroup" aria-label="Chọn 4 Trùm Hogwarts">
-                <button type="button" class="boss-chip aaa-boss-card active" data-boss="basilisk" style="--boss-col:#22c55e" title="Tử Xà Basilisk (24 HP) — Phun bóng độc &amp; trườn phá tường, nổi giận dưới 50% HP!">
+                <button type="button" role="radio" aria-checked="true" class="boss-chip aaa-boss-card active" data-boss="basilisk" style="--boss-col:#22c55e" title="Tử Xà Basilisk (24 HP) — Phun bóng độc &amp; trườn phá tường, nổi giận dưới 50% HP!">
                   <img src="./assets/boss/basilisk_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Basilisk</strong>
                     <span class="boss-card-hp">24 HP</span>
                   </span>
                 </button>
-                <button type="button" class="boss-chip aaa-boss-card" data-boss="dementor" style="--boss-col:#38bdf8" title="Giám Ngục Dementor (26 HP) — Sương băng làm chậm &amp; độn thổ băng giá pha 2!">
+                <button type="button" role="radio" aria-checked="false" class="boss-chip aaa-boss-card" data-boss="dementor" style="--boss-col:#38bdf8" title="Giám Ngục Dementor (26 HP) — Sương băng làm chậm &amp; độn thổ băng giá pha 2!">
                   <img src="./assets/boss/dementor_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Dementor</strong>
                     <span class="boss-card-hp">26 HP</span>
                   </span>
                 </button>
-                <button type="button" class="boss-chip aaa-boss-card" data-boss="horntail" style="--boss-col:#f97316" title="Rồng Đuôi Gai Hungary (28 HP) — Khạc tia lửa dọc hàng dài &amp; thả thùng pháo nổ!">
+                <button type="button" role="radio" aria-checked="false" class="boss-chip aaa-boss-card" data-boss="horntail" style="--boss-col:#f97316" title="Rồng Đuôi Gai Hungary (28 HP) — Khạc tia lửa dọc hàng dài &amp; thả thùng pháo nổ!">
                   <img src="./assets/boss/horntail_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Rồng Đuôi Gai</strong>
                     <span class="boss-card-hp">28 HP</span>
                   </span>
                 </button>
-                <button type="button" class="boss-chip aaa-boss-card" data-boss="voldemort" style="--boss-col:#a855f7" title="Chúa Tể Voldemort (32 HP) — Độn thổ Avada Kedavra chữ thập &amp; cầu phép hắc ám pha 2!">
+                <button type="button" role="radio" aria-checked="false" class="boss-chip aaa-boss-card" data-boss="voldemort" style="--boss-col:#a855f7" title="Chúa Tể Voldemort (32 HP) — Độn thổ Avada Kedavra chữ thập &amp; cầu phép hắc ám pha 2!">
                   <img src="./assets/boss/voldemort_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Voldemort</strong>
@@ -322,7 +322,7 @@
             <canvas id="boom-canvas" width="1200" height="1088" aria-label="Đấu trường Hogwarts Boom Online"></canvas>
             <canvas id="corner-minimap" class="corner-minimap" width="232" height="188" hidden aria-hidden="true"></canvas>
             <div id="hud-banner" class="hud-banner" hidden>3</div>
-            <div id="mobile-touch-hint" class="mobile-touch-hint" hidden aria-live="polite">👆 Chạm hoặc kéo trực tiếp trên sân để di chuyển</div>
+            <div id="mobile-touch-hint" class="mobile-touch-hint" hidden aria-live="polite">👆 Chạm hoặc kéo sân để chạy</div>
           </div>
 
           <!-- Mobile Direct-Touch Action Controls (No Joystick — Tap/Drag Directly on Arena to Move!) -->
@@ -513,7 +513,7 @@
       <dialog id="adventure-clear-dialog" class="adv-dialog boom-frame" closedby="none" aria-labelledby="adv-clear-title">
         <div class="adv-dialog-inner">
           <div id="adv-clear-stars" class="adv-clear-stars" aria-label="Số sao đạt được">★★★</div>
-          <h1 id="adv-clear-title" class="adv-dialog-title">VƯỢT TẦNG #1 THÀNH CÔNG!</h1>
+          <h2 id="adv-clear-title" class="adv-dialog-title">VƯỢT TẦNG #1 THÀNH CÔNG!</h2>
           <p id="adv-clear-sub" class="adv-dialog-sub">Điểm tầng: +1,200 · Tổng điểm chuyến đi: 1,200</p>
 
           <div id="adv-buff-section" class="adv-buff-section">
@@ -531,7 +531,7 @@
       <dialog id="adventure-fail-dialog" class="adv-dialog adv-dialog-fail boom-frame" aria-labelledby="adv-fail-title">
         <div class="adv-dialog-inner">
           <div class="adv-fail-emoji" aria-hidden="true">💔</div>
-          <h1 id="adv-fail-title" class="adv-dialog-title">HẾT TIM TẠI TẦNG #1!</h1>
+          <h2 id="adv-fail-title" class="adv-dialog-title">HẾT TIM TẠI TẦNG #1!</h2>
           <p id="adv-fail-sub" class="adv-dialog-sub">Đừng nản chí — bạn được hồi đầy Tim và giữ nguyên Bùa của chuyến đi để thử lại ngay!</p>
           <div class="adv-dialog-actions">
             <button id="btn-adv-fail-map" type="button" class="g-btn sky">🗺️ VỀ BẢN ĐỒ 777</button>
@@ -542,6 +542,6 @@
     </section>
   </div>
 
-  <script type="module" src="./src/main.js?v=16.3"></script>
+  <script type="module" src="./src/main.js?v=16.4"></script>
 </body>
 </html>

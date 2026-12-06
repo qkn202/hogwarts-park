@@ -6779,7 +6779,7 @@ dialog.aaa-controls-dialog::backdrop {
   border-radius: 8px;
 }
 
-/* Keep Mega 31x25 corner minimap cleanly inside top-right of zoomed arena (zero overlap with controls!) */
+/* Keep Mega 31x25 corner minimap cleanly inside top-right of zoomed arena (full bezel on ALL mobile widths!) */
 .game-layout.is-mobile-arena .corner-minimap {
   display: block;
   position: absolute;
@@ -6790,6 +6790,18 @@ dialog.aaa-controls-dialog::backdrop {
   block-size: 84px;
   opacity: 0.9;
   z-index: 7;
+  border-radius: 8px;
+  border: 1.5px solid rgba(125, 211, 252, 0.92);
+  background: rgba(7, 25, 54, 0.9);
+  box-shadow:
+    0 0 0 1px rgba(7, 30, 74, 0.85),
+    0 3px 10px rgba(4, 14, 36, 0.58);
+}
+
+/* When Boss HP bar is active on a Mega 31x25 map (e.g. Voldemort on Triwizard Maze), drop minimap cleanly beneath Boss HP bar! */
+.game-layout.is-mobile-arena.has-boss-bar .corner-minimap,
+.game-layout.is-mobile-arena .arena-frame:has(#boss-hp-bar:not([hidden])) .corner-minimap {
+  inset-block-start: 32px;
 }
 
 .game-layout.is-mobile-arena .boss-hp-bar {
@@ -6807,16 +6819,16 @@ dialog.aaa-controls-dialog::backdrop {
 .mobile-touch-hint {
   display: none;
   position: absolute;
-  inset-block-end: max(18px, env(safe-area-inset-bottom, 0px));
-  inset-inline-start: max(12px, env(safe-area-inset-left, 0px));
-  max-inline-size: calc(100% - 178px);
+  inset-block-end: max(22px, env(safe-area-inset-bottom, 0px));
+  inset-inline-start: max(10px, env(safe-area-inset-left, 0px));
+  max-inline-size: calc(100% - 196px);
   z-index: 10;
-  padding: 6px 11px;
+  padding: 5px 10px;
   border-radius: 999px;
   background: rgba(7, 20, 46, 0.84);
   border: 1px solid rgba(125, 211, 252, 0.56);
   color: #e0f2fe;
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 800;
   line-height: 1.25;
   box-shadow: 0 4px 14px rgba(2, 8, 23, 0.52);

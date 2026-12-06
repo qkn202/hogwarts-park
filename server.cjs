@@ -234,7 +234,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         return json(res, 405, { error: 'Method not allowed' });
       }
-      const payload = JSON.stringify({ ok: true, game: 'hogwarts-boom-online', version: '15.0.0', rooms: boomRooms.size });
+      const payload = JSON.stringify({ ok: true, game: 'hogwarts-boom-online', version: '16.4.0', rooms: boomRooms.size });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*'
@@ -311,12 +311,23 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && u.pathname.startsWith('/api/boom/')) {
-    let raw = '';
+    const chunks = [];
+    let rawBytes = 0;
     try {
       for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 8192) return json(res, 413, { error: 'Dữ liệu quá lớn.' });
+        const bufChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        rawBytes += bufChunk.length;
+        if (rawBytes > 8192) {
+          res.setHeader('Connection', 'close');
+          json(res, 413, { error: 'Dữ liệu quá lớn.' });
+          res.once('finish', () => {
+            try { req.destroy(); } catch (_) {}
+          });
+          return;
+        }
+        chunks.push(bufChunk);
       }
+      const raw = Buffer.concat(chunks).toString('utf8');
       const body = JSON.parse(raw || '{}');
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         return json(res, 400, { error: 'Yêu cầu JSON phải là đối tượng hợp lệ.' });
@@ -530,6 +541,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 404, { error: 'Service worker not found' });
   }
   if (u.pathname === '/favicon.svg') {
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom'), 'favicon.svg', 'public, max-age=3600')) return;
     if (serveSafeFile(res, path.resolve(__dirname, 'dist'), 'favicon.svg', 'public, max-age=3600')) return;
   }
 
@@ -628,6 +640,10 @@ server.on('upgrade', (req, socket, head) => {
         const fin = (b0 & 0x80) !== 0;
         const opcode = b0 & 0x0f;
         const masked = (b1 & 0x80) !== 0;
+        if (!masked) {
+          wsCloseSocket(socket, 1002);
+          return;
+        }
         let payloadLen = b1 & 0x7f;
         let offset = 2;
 
@@ -656,16 +672,11 @@ server.on('upgrade', (req, socket, head) => {
         const frameLen = offset + maskLen + payloadLen;
         if (buf.length < frameLen) break;
 
-        let payload;
-        if (masked) {
-          const maskKey = buf.subarray(offset, offset + 4);
-          const raw = buf.subarray(offset + 4, frameLen);
-          payload = Buffer.allocUnsafe(payloadLen);
-          for (let i = 0; i < payloadLen; i++) {
-            payload[i] = raw[i] ^ maskKey[i & 3];
-          }
-        } else {
-          payload = Buffer.from(buf.subarray(offset, frameLen));
+        const maskKey = buf.subarray(offset, offset + 4);
+        const raw = buf.subarray(offset + 4, frameLen);
+        const payload = Buffer.allocUnsafe(payloadLen);
+        for (let i = 0; i < payloadLen; i++) {
+          payload[i] = raw[i] ^ maskKey[i & 3];
         }
 
         buf = buf.subarray(frameLen);
@@ -691,7 +702,11 @@ server.on('upgrade', (req, socket, head) => {
           continue;
         }
         if (opcode === 0x1) {
-          if (fin && !inFrag) {
+          if (inFrag) {
+            wsCloseSocket(socket, 1002);
+            return;
+          }
+          if (fin) {
             handleTextMessage(payload.toString('utf8'));
           } else {
             inFrag = true;
@@ -700,7 +715,11 @@ server.on('upgrade', (req, socket, head) => {
           }
           continue;
         }
-        if (opcode === 0x0 && inFrag) {
+        if (opcode === 0x0) {
+          if (!inFrag) {
+            wsCloseSocket(socket, 1002);
+            return;
+          }
           fragTotal += payload.length;
           if (fragTotal > MAX_WS_PAYLOAD) {
             wsCloseSocket(socket, 1009);

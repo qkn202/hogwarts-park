@@ -42,4 +42,4 @@ if (fs.existsSync(path.join(BOOM_ROOT, 'assets'))) {
 // GitHub Pages static SPA marker (prevents Jekyll from stripping underscore files)
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
 
-console.log('Built HOGWARTS BOOM ONLINE v16.0 (AAA Lobby · 20 Wizards · 4 Bosses · 777 Adventure · PWA) into dist/ successfully.');
+console.log('Built HOGWARTS BOOM ONLINE v16.4 (AAA Lobby · 20 Wizards · 4 Bosses · 777 Adventure · Direct-Touch Mobile · PWA) into dist/ successfully.');

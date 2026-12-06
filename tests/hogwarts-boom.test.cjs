@@ -230,7 +230,7 @@ test('Online Boom Multiplayer HTTP + SSE integration (2 players: create, join, S
     const h = await (await fetch(base + '/api/health')).json();
     assert.equal(h.ok, true);
     assert.equal(h.game, 'hogwarts-boom-online');
-    assert.equal(h.version, '15.0.0');
+    assert.equal(h.version, require('../package.json').version);
 
     const c = await post('/api/boom/create', { name: 'HostHarry', charId: 'harry', mode: 'team', mapIndex: 0 });
     assert.equal(c.status, 200);
@@ -2203,6 +2203,109 @@ test('v15.0 Online RFC 6455 WebSocket, /api/boom/emote, bossId settings & WS hos
     assert.equal(boomRooms.has(created.data.code), false, 'Room cleaned up cleanly');
   } finally {
     for (const ws of openSockets) ws.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('v16.4 AAA QA Regression: snapshot bomb ownerId, /favicon.svg route, HTTP 413 byte limit & RFC 6455 unmasked 1002', async () => {
+  // 1. Snapshot bombs expose exact ownerId even when two players choose the same character
+  const room = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, seed: 42 });
+  Engine.addLobbyPlayer(room, { id: 'p_a', name: 'HarryA', charId: 'harry' });
+  Engine.addLobbyPlayer(room, { id: 'p_b', name: 'HarryB', charId: 'harry' });
+  Engine.startMatch(room, { mode: 'ffa', mapIndex: 0 });
+  room.status = 'playing';
+  room.countdown = 0;
+  Engine.setPlayerInput(room, 'p_a', { bomb: true });
+  Engine.setPlayerInput(room, 'p_b', { bomb: true });
+  Engine.tick(room, Engine.DT);
+  const snap = Engine.getSnapshot(room, false);
+  const bombA = snap.bombs.find((b) => b.ownerId === 'p_a');
+  const bombB = snap.bombs.find((b) => b.ownerId === 'p_b');
+  assert.ok(bombA && bombB, 'Both same-char players expose distinct ownerId on snap.bombs');
+  assert.equal(bombA.ownerCharId, 'harry');
+  assert.equal(bombB.ownerCharId, 'harry');
+
+  // 2. Server route /favicon.svg, HTTP 413 on >8192 bytes, and RFC 6455 close 1002 on unmasked client frame
+  const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const fav = await fetch(base + '/favicon.svg');
+    assert.equal(fav.status, 200, 'GET /favicon.svg returns 200');
+    assert.match(fav.headers.get('content-type') || '', /image\/svg\+xml/);
+
+    // Multi-byte UTF-8 body exceeding 8192 bytes cleanly returns 413
+    const overRes = await new Promise((resolve, reject) => {
+      const payload = Buffer.from(JSON.stringify({ name: 'ệ'.repeat(3000) }), 'utf8'); // > 9000 bytes
+      const req = http.request({
+        host: '127.0.0.1',
+        port,
+        path: '/api/boom/create',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length }
+      }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', (err) => {
+        if (err.code === 'ECONNRESET') return; // may fire after 413 response
+        reject(err);
+      });
+      req.end(payload);
+    });
+    assert.equal(overRes, 413, 'UTF-8 >8192 byte POST rejected with 413');
+
+    // RFC 6455 unmasked client frame rejected with protocol error 1002
+    const cRes = await (await fetch(base + '/api/boom/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'MaskTest', charId: 'harry', mode: 'ffa', mapIndex: 0 })
+    })).json();
+    const closeCode = await new Promise((resolve, reject) => {
+      const key = crypto.randomBytes(16).toString('base64');
+      const req = http.request({
+        host: '127.0.0.1',
+        port,
+        path: `/api/boom/ws?code=${cRes.code}&id=${cRes.id}&token=${cRes.token}`,
+        headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': key, 'Sec-WebSocket-Version': '13' }
+      });
+      req.on('upgrade', (res, sock) => {
+        assert.equal(res.headers['sec-websocket-accept'], crypto.createHash('sha1').update(key + WS_GUID).digest('base64'));
+        let buf = Buffer.alloc(0);
+        sock.on('data', (chunk) => {
+          buf = Buffer.concat([buf, chunk]);
+          // Scan frames for Close (opcode 0x8)
+          let off = 0;
+          while (buf.length - off >= 2) {
+            const op = buf[off] & 0x0f;
+            let len = buf[off + 1] & 0x7f;
+            let hLen = 2;
+            if (len === 126) { if (buf.length - off < 4) break; len = buf.readUInt16BE(off + 2); hLen = 4; }
+            if (buf.length - off < hLen + len) break;
+            if (op === 0x8 && len >= 2) {
+              const code = buf.readUInt16BE(off + hLen);
+              sock.destroy();
+              return resolve(code);
+            }
+            off += hLen + len;
+          }
+        });
+        // Send UNMASKED client text frame ("{}") — violates RFC 6455 section 5.1!
+        sock.write(Buffer.from([0x81, 0x02, 0x7b, 0x7d]));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(closeCode, 1002, 'Unmasked client WS frame closed with RFC 6455 protocol error 1002');
+
+    await fetch(base + '/api/boom/leave', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: cRes.code, id: cRes.id, token: cRes.token })
+    });
+    assert.equal(boomRooms.has(cRes.code), false);
+  } finally {
     await new Promise((resolve) => server.close(resolve));
   }
 });

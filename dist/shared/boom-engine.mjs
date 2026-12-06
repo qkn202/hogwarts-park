@@ -4189,6 +4189,7 @@ export function getSnapshot(room, flushEvents = false) {
     bombs: room.bombs.map((b) => {
       const snapBomb = {
         id: b.id,
+        ownerId: b.ownerId || null,
         ownerCharId: b.ownerCharId || null,
         x: Math.round(b.x * 100) / 100,
         y: Math.round(b.y * 100) / 100,

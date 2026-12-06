@@ -1,8 +1,8 @@
 {
   "name": "hogwarts-park",
-  "version": "16.0.0",
+  "version": "16.4.0",
   "private": true,
-  "description": "HOGWARTS BOOM ONLINE v16.0 — AAA Lobby · 20 Phù Thủy Tuyệt Chiêu [R] · 8 Đấu Trường · 4 Đại Trùm · Phiêu Lưu 777 Tầng · Đại Chiến 20P WebSocket (0 Dependencies)",
+  "description": "HOGWARTS BOOM ONLINE v16.4 — AAA Lobby · 20 Phù Thủy Tuyệt Chiêu [R] · 8 Đấu Trường · 4 Đại Trùm · Phiêu Lưu 777 Tầng · Đại Chiến 20P WebSocket · Direct-Touch Mobile (0 Dependencies)",
   "scripts": {
     "start": "node server.cjs",
     "build": "node boom/tools/build-dist.cjs",

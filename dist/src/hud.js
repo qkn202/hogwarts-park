@@ -1882,6 +1882,7 @@ export class BoomHUD {
   }
 
   isNarrowViewport() {
+    if (this.el.gameView?.classList.contains('is-mobile-arena')) return true;
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return (
       window.matchMedia('(max-width: 959px)').matches ||
@@ -1958,6 +1959,7 @@ export class BoomHUD {
       if (this.el.sideHud) this.el.sideHud.classList.remove('drawer-open');
       if (this.el.hudBackdrop) this.el.hudBackdrop.classList.remove('visible');
       if (this.el.bossHpBar) this.el.bossHpBar.hidden = true;
+      this.el.gameView?.classList.remove('has-boss-bar');
       if (this.el.hudRoyalePanel) this.el.hudRoyalePanel.hidden = true;
       if (this.el.hudAdventurePanel) this.el.hudAdventurePanel.hidden = true;
       if (this.el.hudRoster) this.el.hudRoster.hidden = false;
@@ -2012,9 +2014,11 @@ export class BoomHUD {
     if (!this.el.bossHpBar) return;
     if (!boss) {
       this.el.bossHpBar.hidden = true;
+      this.el.gameView?.classList.remove('has-boss-bar');
       return;
     }
     this.el.bossHpBar.hidden = false;
+    this.el.gameView?.classList.add('has-boss-bar');
     const def = BOSS_BY_ID[boss.bossId] || BOSSES[0];
     const emoji = boss.emoji || def.emoji || '🐍';
     const name = boss.name || def.name || 'Tử Xà Basilisk';
@@ -2461,8 +2465,13 @@ export class BoomHUD {
       const def = CHAR_BY_ID[me.charId] || CHARACTERS[0];
       const meSt = getPlayerState(me);
 
+      const isMyBomb = (b) => {
+        if (b.isBossBomb) return false;
+        if (b.ownerId) return b.ownerId === me.id;
+        return !b.ownerCharId || b.ownerCharId === me.charId;
+      };
       const placedRemote = (snap.bombs || []).filter(
-        (b) => b.remote && (!b.ownerCharId || b.ownerCharId === me.charId)
+        (b) => b.remote && isMyBomb(b)
       ).length;
       const remoteCharges = me.remoteCharges || 0;
       const shieldCharges = me.shieldCharges || 0;
@@ -2642,9 +2651,7 @@ export class BoomHUD {
         this.el.touchThrowBtn.hidden = !hasGlove;
       }
       if (this.el.touchBombBtn) {
-        const placedMine = (snap.bombs || []).filter(
-          (b) => !b.isBossBomb && b.ownerCharId === me.charId
-        ).length;
+        const placedMine = (snap.bombs || []).filter((b) => isMyBomb(b)).length;
         const maxBombs = Math.max(1, me.maxBombs || 1);
         const availBombs = Math.max(0, maxBombs - placedMine);
         this.el.touchBombBtn.classList.toggle('has-glove', hasGlove);
