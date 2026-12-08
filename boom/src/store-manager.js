@@ -7,7 +7,7 @@ import {
   addGalleons,
   resolvePlayableCharId,
   computeMatchGalleonReward
-} from '../shared/store-catalog.mjs?v=16.6';
+} from '../shared/store-catalog.mjs?v=16.7';
 
 const STORE_STORAGE_KEY = 'hogwarts_boom_store_v1';
 
@@ -47,8 +47,16 @@ export function isCharUnlocked(charId, state = null) {
   return isCharacterUnlocked(state || loadStoreState(), charId);
 }
 
-export function getSafeSelectedCharId(candidateCharId, state = null) {
-  return resolvePlayableCharId(state || loadStoreState(), candidateCharId);
+export function getSafeSelectedCharId(candidateCharId = null, state = null) {
+  const st = state || loadStoreState();
+  return resolvePlayableCharId(st, candidateCharId || st.selectedCharId);
+}
+
+export function saveSelectedCharId(charId) {
+  const cur = loadStoreState();
+  const safeId = resolvePlayableCharId(cur, charId);
+  if (cur.selectedCharId === safeId) return cur;
+  return saveStoreState({ ...cur, selectedCharId: safeId });
 }
 
 export function buyCharacterInStore(charId) {

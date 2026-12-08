@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1730" />
+  <title>Cửa Hàng Hẻm Xéo — HOGWARTS BOOM ONLINE</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./style.css?v=16.7" />
+</head>
+<body>
+  <div id="app">
+    <!-- ===================== STANDALONE PAGE: HOGWARTS DIAGON ALLEY STORE ===================== -->
+    <section id="screen-store" class="store-screen aaa-lobby" aria-label="Cửa Hàng Phù Thủy Hẻm Xéo">
+      <div class="aaa-ambient-layer" aria-hidden="true">
+        <span class="aaa-ember e1"></span>
+        <span class="aaa-ember e2"></span>
+        <span class="aaa-ember e3"></span>
+        <span class="aaa-ember e4"></span>
+        <span class="aaa-ember e5"></span>
+        <span class="aaa-ember e6"></span>
+      </div>
+
+      <div class="store-shell">
+        <header class="store-topbar">
+          <div class="store-topbar-left">
+            <a id="btn-store-back" href="./index.html" class="store-back-btn" aria-label="Quay về sảnh chính để chơi">
+              <span aria-hidden="true">←</span>
+              <span>Về Sảnh Chơi</span>
+            </a>
+            <div class="store-title-group">
+              <div class="store-title-row">
+                <h1>🛒 CỬA HÀNG HẺM XÉO</h1>
+                <span id="store-owned-pill" class="store-owned-pill">🔓 4 / 20 SỞ HỮU</span>
+              </div>
+              <p class="store-subtitle">Khởi đầu với Harry, Hermione, Ron &amp; Dobby — mở khóa 16 phù thủy Hogwarts còn lại bằng Galleon</p>
+            </div>
+          </div>
+
+          <div class="store-wallet-group">
+            <div class="store-wallet-badge" aria-live="polite" title="Số dư Galleon hiện tại của bạn">
+              <span class="wallet-coin" aria-hidden="true">🪙</span>
+              <strong id="store-wallet-amount">500</strong>
+              <span class="wallet-unit">Galleon</span>
+            </div>
+            <button id="btn-store-vault-jump" type="button" class="g-btn gold sm">＋ NẠP GALLEON</button>
+          </div>
+        </header>
+
+        <div class="store-controls-bar">
+          <div id="store-tablist" class="store-tablist" role="tablist" aria-label="Danh mục Cửa Hàng Hẻm Xéo">
+            <button id="store-tab-all" type="button" role="tab" class="store-tab" data-store-tab="all" aria-selected="true">🧙 Tất cả (20)</button>
+            <button id="store-tab-locked" type="button" role="tab" class="store-tab" data-store-tab="locked" aria-selected="false">🔒 Chưa mở (16)</button>
+            <button id="store-tab-owned" type="button" role="tab" class="store-tab" data-store-tab="owned" aria-selected="false">✅ Đã sở hữu (4)</button>
+            <button id="store-tab-legendary" type="button" role="tab" class="store-tab" data-store-tab="legendary" aria-selected="false">👑 Huyền thoại</button>
+            <button id="store-tab-epic-rare" type="button" role="tab" class="store-tab" data-store-tab="epic_rare" aria-selected="false">⚡ Sử thi &amp; Hiếm</button>
+            <button id="store-tab-vault" type="button" role="tab" class="store-tab store-tab-vault" data-store-tab="vault" aria-selected="false">🏦 Nạp Galleon</button>
+          </div>
+
+          <div id="store-house-filters" class="store-house-filters" role="group" aria-label="Lọc theo Nhà Hogwarts">
+            <button type="button" class="store-house-chip active" data-house="all">Tất cả Nhà</button>
+            <button type="button" class="store-house-chip" data-house="Gryffindor">Gryffindor</button>
+            <button type="button" class="store-house-chip" data-house="Slytherin">Slytherin</button>
+            <button type="button" class="store-house-chip" data-house="Ravenclaw">Ravenclaw</button>
+            <button type="button" class="store-house-chip" data-house="Hufflepuff">Hufflepuff</button>
+            <button type="button" class="store-house-chip" data-house="Hogwarts">Hogwarts</button>
+          </div>
+        </div>
+
+        <main class="store-main-body">
+          <div id="store-wizards-panel" class="store-panel" role="tabpanel" aria-labelledby="store-tab-all">
+            <div id="store-wizard-grid" class="store-wizard-grid"></div>
+          </div>
+
+          <div id="store-vault-panel" class="store-panel" role="tabpanel" aria-labelledby="store-tab-vault" hidden>
+            <div class="store-earn-banner">
+              <div class="store-earn-head">
+                <h2>⚔️ Kiếm Galleon Miễn Phí Qua Mọi Trận Đấu</h2>
+                <p>Mỗi trận thắng, hạ gục (KO), cứu đồng đội hoặc vượt Tầng Phiêu Lưu 777 đều tự động cộng Galleon vào ví!</p>
+              </div>
+              <div class="store-earn-rates">
+                <span class="earn-rate-pill">🏆 Thắng FFA / 2v2: <strong>+180 🪙</strong></span>
+                <span class="earn-rate-pill">🐉 Hạ Đại Trùm: <strong>+260 🪙</strong></span>
+                <span class="earn-rate-pill">⚔️ Vô địch 20P: <strong>+320 🪙</strong></span>
+                <span class="earn-rate-pill">🗺️ Qua Tầng 777: <strong>+110–340 🪙</strong></span>
+                <span class="earn-rate-pill">💥 Mỗi KO / Cứu: <strong>+25 / +20 🪙</strong></span>
+              </div>
+            </div>
+
+            <div class="store-vault-heading">
+              <h2>🏦 Hầm Vàng Gringotts — Nạp Nhanh Galleon</h2>
+              <span class="store-demo-badge">Chế độ Demo · Thanh toán mô phỏng không trừ tiền thật</span>
+            </div>
+            <div id="store-vault-grid" class="store-vault-grid"></div>
+          </div>
+        </main>
+
+        <div id="store-toast" class="store-toast" role="status" aria-live="polite" hidden></div>
+      </div>
+
+      <!-- Native <dialog> Purchase & Top-Up Confirmation (Modern Web Guidance compliant) -->
+      <dialog id="store-purchase-dialog" class="aaa-store-dialog" closedby="any" aria-labelledby="store-dialog-title">
+        <div class="store-dlg-shell">
+          <div class="store-dlg-head">
+            <h1 id="store-dialog-title" class="store-dlg-title">MỞ KHÓA PHÙ THỦY</h1>
+            <button id="btn-store-dlg-close" type="button" class="aaa-dialog-close" aria-label="Đóng hộp thoại">✕</button>
+          </div>
+          <div id="store-dlg-body" class="store-dlg-body"></div>
+          <form method="dialog" class="store-dlg-actions">
+            <button id="btn-store-dlg-cancel" type="submit" value="cancel" class="aaa-ghost-btn" autofocus>Hủy</button>
+            <button id="btn-store-dlg-vault" type="button" class="g-btn gold" hidden>🏦 Nạp Thêm Galleon</button>
+            <button id="btn-store-dlg-confirm" type="button" class="g-btn emerald">🪙 Xác Nhận Thanh Toán</button>
+          </form>
+        </div>
+      </dialog>
+    </section>
+  </div>
+
+  <script type="module" src="./src/store-page.js?v=16.7"></script>
+</body>
+</html>

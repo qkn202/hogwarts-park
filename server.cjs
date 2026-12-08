@@ -234,7 +234,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         return json(res, 405, { error: 'Method not allowed' });
       }
-      const payload = JSON.stringify({ ok: true, game: 'hogwarts-boom-online', version: '16.6.0', rooms: boomRooms.size });
+      const payload = JSON.stringify({ ok: true, game: 'hogwarts-boom-online', version: '16.7.0', rooms: boomRooms.size });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*'
@@ -513,6 +513,9 @@ const server = http.createServer(async (req, res) => {
   // Primary App: HOGWARTS BOOM ONLINE (served live from boom/)
   if (u.pathname === '/' || u.pathname === '/index.html') {
     if (serveSafeFile(res, path.resolve(__dirname, 'boom'), 'index.html')) return;
+  }
+  if (u.pathname === '/store' || u.pathname === '/store/' || u.pathname === '/store.html') {
+    if (serveSafeFile(res, path.resolve(__dirname, 'boom'), 'store.html')) return;
   }
   if (u.pathname === '/style.css') {
     if (serveSafeFile(res, path.resolve(__dirname, 'boom'), 'style.css')) return;

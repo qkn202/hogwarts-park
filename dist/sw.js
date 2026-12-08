@@ -1,15 +1,17 @@
-// HOGWARTS BOOM ONLINE v16.6 — Subpath-Safe PWA Service Worker
+// HOGWARTS BOOM ONLINE v16.7 — Subpath-Safe PWA Service Worker
 // Never intercepts /api/* (REST, SSE, WebSocket) or sw.js.
 // Network-first for HTML/CSS/JS/shared (with ignoreSearch offline fallback); Stale-While-Revalidate for assets/*.png|webp & favicon.svg.
 
-const CACHE_NAME = 'hogwarts-boom-v16.6';
+const CACHE_NAME = 'hogwarts-boom-v16.7';
 const SHELL_PRECACHE = [
   './',
   './index.html',
+  './store.html',
   './style.css',
   './manifest.webmanifest',
   './favicon.svg',
   './src/main.js',
+  './src/store-page.js',
   './src/hud.js',
   './src/boom-renderer.js',
   './src/boom-sprites.js',
@@ -66,7 +68,7 @@ function isStaticAsset(rel) {
 
 function isAppShellOrCode(rel, request) {
   if (request.mode === 'navigate') return true;
-  if (rel === '/' || rel === '/index.html' || rel === '/style.css' || rel === '/manifest.webmanifest') {
+  if (rel === '/' || rel === '/index.html' || rel === '/store.html' || rel === '/store' || rel === '/style.css' || rel === '/manifest.webmanifest') {
     return true;
   }
   if (rel.startsWith('/src/') || rel.startsWith('/shared/')) return true;

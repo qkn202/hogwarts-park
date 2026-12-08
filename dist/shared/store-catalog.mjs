@@ -113,6 +113,7 @@ export function createDefaultStoreState() {
     version: 1,
     galleons: STARTING_GALLEONS,
     unlockedChars: [...STARTER_CHAR_IDS],
+    selectedCharId: STARTER_CHAR_IDS[0],
     totalEarned: 0,
     totalSpent: 0
   };
@@ -141,10 +142,14 @@ export function normalizeStoreState(raw) {
     ? Math.max(0, Math.min(9999999, Math.trunc(Number(raw.galleons))))
     : STARTING_GALLEONS;
 
+  const rawSelected = typeof raw.selectedCharId === 'string' ? raw.selectedCharId : STARTER_CHAR_IDS[0];
+  const selectedCharId = unlockedSet.has(rawSelected) ? rawSelected : STARTER_CHAR_IDS[0];
+
   return {
     version: 1,
     galleons,
     unlockedChars: orderedUnlocked,
+    selectedCharId,
     totalEarned: Math.max(0, Math.trunc(Number(raw.totalEarned) || 0)),
     totalSpent: Math.max(0, Math.trunc(Number(raw.totalSpent) || 0))
   };
@@ -200,6 +205,7 @@ export function purchaseCharacter(storeState, charId) {
     ...state,
     galleons: state.galleons - offer.price,
     unlockedChars: [...state.unlockedChars, charId],
+    selectedCharId: charId,
     totalSpent: state.totalSpent + offer.price
   });
   return {

@@ -2522,4 +2522,21 @@ test('v16.6 Store & 4-Starter Lock: only Harry, Hermione, Ron & Dobby unlocked i
   assert.equal(dupBuy.ok, false);
   assert.equal(dupBuy.reason, 'already_unlocked');
   assert.equal(dupBuy.state.galleons, buyLuna.state.galleons);
+  assert.equal(buyLuna.state.selectedCharId, 'luna', 'Purchasing Luna auto-equips Luna for cross-page persistence');
+
+  // 6. Standalone store.html and /store routes serve 200 HTML cleanly
+  const { server } = require('../server.cjs');
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    for (const p of ['/store.html', '/store']) {
+      const r = await fetch(`http://127.0.0.1:${port}${p}`);
+      assert.equal(r.status, 200, `GET ${p} returns 200`);
+      assert.ok((r.headers.get('content-type') || '').includes('text/html'), `GET ${p} returns text/html`);
+      const html = await r.text();
+      assert.ok(html.includes('CỬA HÀNG HẺM XÉO') && html.includes('./src/store-page.js'), `GET ${p} renders standalone store page`);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

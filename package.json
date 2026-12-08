@@ -1,13 +1,13 @@
 {
   "name": "hogwarts-park",
-  "version": "16.6.0",
+  "version": "16.7.0",
   "private": true,
-  "description": "HOGWARTS BOOM ONLINE v16.6 — AAA Lobby · 4-Starter Unlock Store (Hẻm Xéo) · 20 Phù Thủy Tuyệt Chiêu [R] · 8 Đấu Trường · 4 Đại Trùm · Phiêu Lưu 777 Tầng · Đại Chiến 20P WebSocket · PC-Feel Mobile Steering (0 Dependencies)",
+  "description": "HOGWARTS BOOM ONLINE v16.7 — AAA Lobby · Standalone Store Page (store.html) · 4 Starters + 16 Unlockables · 8 Đấu Trường · 4 Đại Trùm · Phiêu Lưu 777 Tầng · Đại Chiến 20P WebSocket · PC-Feel Mobile Steering (0 Dependencies)",
   "scripts": {
     "start": "node server.cjs",
     "build": "node boom/tools/build-dist.cjs",
     "test": "node --test tests/hogwarts-boom.test.cjs tests/adventure.test.cjs",
-    "check": "node --check server.cjs && node --check boom/tools/build-dist.cjs && node --check boom/shared/catalog.mjs && node --check boom/shared/maps.mjs && node --check boom/shared/adventure-data.mjs && node --check boom/shared/adventure-stages.mjs && node --check boom/shared/boom-engine.mjs && node --check boom/shared/mobile-steer.mjs && node --check boom/shared/store-catalog.mjs && node --check boom/src/pixel-lib.js && node --check boom/src/asset-loader.js && node --check boom/src/adventure-store.js && node --check boom/src/store-manager.js && node --check boom/src/boom-sprites.js && node --check boom/src/boom-renderer.js && node --check boom/src/audio.js && node --check boom/src/net.js && node --check boom/src/hud.js && node --check boom/src/main.js"
+    "check": "node --check server.cjs && node --check boom/tools/build-dist.cjs && node --check boom/shared/catalog.mjs && node --check boom/shared/maps.mjs && node --check boom/shared/adventure-data.mjs && node --check boom/shared/adventure-stages.mjs && node --check boom/shared/boom-engine.mjs && node --check boom/shared/mobile-steer.mjs && node --check boom/shared/store-catalog.mjs && node --check boom/src/pixel-lib.js && node --check boom/src/asset-loader.js && node --check boom/src/adventure-store.js && node --check boom/src/store-manager.js && node --check boom/src/store-page.js && node --check boom/src/boom-sprites.js && node --check boom/src/boom-renderer.js && node --check boom/src/audio.js && node --check boom/src/net.js && node --check boom/src/hud.js && node --check boom/src/main.js"
   },
   "dependencies": {}
 }

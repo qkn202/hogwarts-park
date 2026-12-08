@@ -11,8 +11,8 @@ import * as BoomSprites from './boom-sprites.js?v=16.2';
 import { BoomRenderer } from './boom-renderer.js?v=16.5';
 import { BoomAudio } from './audio.js?v=16.1';
 import { BoomNetClient } from './net.js?v=15.1';
-import { BoomHUD } from './hud.js?v=16.6';
-import { getSafeSelectedCharId, grantMatchGalleonReward } from './store-manager.js?v=16.6';
+import { BoomHUD } from './hud.js?v=16.7';
+import { getSafeSelectedCharId, grantMatchGalleonReward } from './store-manager.js?v=16.7';
 import { ADVENTURE_TOTAL_STAGES } from '../shared/adventure-data.mjs?v=15.1';
 import {
   loadAdventureProgress,
@@ -1417,18 +1417,26 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   });
 }
 
-hud.setScreen(window.location.hash === '#store' ? 'store' : 'menu');
+if (window.location.hash === '#store') {
+  window.location.replace('./store.html');
+}
+hud.setScreen('menu');
 hud.updateCrtLabel('glossy');
 hud.updateMuteLabel(false);
 syncMobileViewport();
 loadOption5AAssets();
 
+const syncLobbyStoreOnReturn = () => {
+  if (!hud.el.menu || hud.el.menu.hidden) return;
+  hud.refreshStoreState();
+  hud.renderCharGrid();
+  hud.updateCharHighlight({ scrollToActive: true, instantScroll: true });
+};
+window.addEventListener('pageshow', syncLobbyStoreOnReturn);
+window.addEventListener('storage', syncLobbyStoreOnReturn);
 window.addEventListener('hashchange', () => {
-  if (!hud.el.gameView.hidden) return;
-  if (window.location.hash === '#store' && hud.el.storeScreen?.hidden) {
-    hud.openStore();
-  } else if (window.location.hash !== '#store' && hud.el.storeScreen && !hud.el.storeScreen.hidden) {
-    hud.setScreen('menu');
+  if (window.location.hash === '#store') {
+    window.location.href = './store.html';
   }
 });
 
