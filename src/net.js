@@ -73,24 +73,33 @@ export class BoomNetClient {
     return this.fetchJson('/api/boom/rooms');
   }
 
-  async createRoom({ name, charId, mode, mapIndex, bossId, fillBots = true }) {
+  async createRoom({ name, charId, mode, mapIndex, bossId, fillBots = true, balloonId, trailId, storeToken }) {
     const payload = { name, charId, mode, mapIndex, fillBots };
     if (bossId) payload.bossId = bossId;
+    if (balloonId) payload.balloonId = balloonId;
+    if (trailId) payload.trailId = trailId;
+    if (storeToken) payload.storeToken = storeToken;
     const data = await this.fetchJson('/api/boom/create', {
       method: 'POST',
       body: JSON.stringify(payload)
     });
     this.session = { code: data.code, id: data.id, token: data.token };
+    this.inputSeq = 0;
     this.openStream();
     return data;
   }
 
-  async joinRoom({ code, name, charId }) {
+  async joinRoom({ code, name, charId, balloonId, trailId, storeToken }) {
+    const payload = { code, name, charId };
+    if (balloonId) payload.balloonId = balloonId;
+    if (trailId) payload.trailId = trailId;
+    if (storeToken) payload.storeToken = storeToken;
     const data = await this.fetchJson('/api/boom/join', {
       method: 'POST',
-      body: JSON.stringify({ code, name, charId })
+      body: JSON.stringify(payload)
     });
     this.session = { code: data.code, id: data.id, token: data.token };
+    this.inputSeq = 0;
     this.openStream();
     return data;
   }
@@ -409,10 +418,13 @@ export class BoomNetClient {
     this._emitStatus();
   }
 
-  async selectChar(charId, name, team) {
+  async selectChar(charId, name, team, { balloonId, trailId, storeToken } = {}) {
     if (!this.session) return;
     const payload = { ...this.session, charId, name };
     if (team === 0 || team === 1) payload.team = team;
+    if (balloonId) payload.balloonId = balloonId;
+    if (trailId) payload.trailId = trailId;
+    if (storeToken) payload.storeToken = storeToken;
     return this.fetchJson('/api/boom/select', {
       method: 'POST',
       body: JSON.stringify(payload)
@@ -492,10 +504,11 @@ export class BoomNetClient {
       } catch (_) {}
     }
 
+    this.inputSeq = (this.inputSeq || 0) + 1;
     fetch('/api/boom/input', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...this.session, input })
+      body: JSON.stringify({ ...this.session, seq: this.inputSeq, input })
     }).catch(() => {});
   }
 }

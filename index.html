@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./style.css?v=16.8" />
+  <link rel="stylesheet" href="./style.css?v=17.4" />
 </head>
 <body>
   <div id="app">
@@ -104,8 +104,8 @@
               <label for="player-name" class="nameplate-ico" title="Tên phù thủy của bạn">🧙<span class="visually-hidden">Tên phù thủy</span></label>
               <input id="player-name" type="text" maxlength="18" value="Phù Thủy" placeholder="Nhập tên..." autocomplete="nickname" />
             </div>
+            <button id="btn-lobby-mute" type="button" class="aaa-icon-btn" title="Bật/Tắt âm thanh [M]" aria-label="Bật hoặc tắt âm thanh" aria-pressed="false">🔊</button>
             <button id="btn-controls-open" type="button" class="aaa-icon-btn" title="Bảng phím điều khiển" aria-label="Mở bảng phím điều khiển">⌨️</button>
-            <button id="btn-quick-play" type="button" class="g-btn emerald sm quick-play-btn visually-hidden" tabindex="-1" aria-hidden="true">▶ CHƠI NGAY!</button>
           </div>
         </header>
 
@@ -160,29 +160,29 @@
 
               <!-- AAA 4-Boss Visual Selector (shown ONLY in Boss Raid mode!) -->
               <div id="boss-picker-bar" class="boss-picker-bar aaa-boss-grid" hidden role="radiogroup" aria-label="Chọn 4 Trùm Hogwarts">
-                <button type="button" role="radio" aria-checked="true" class="boss-chip aaa-boss-card active" data-boss="basilisk" style="--boss-col:#22c55e" title="Tử Xà Basilisk (24 HP) — Phun bóng độc &amp; trườn phá tường, nổi giận dưới 50% HP!">
-                  <img src="./assets/boss/basilisk_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
+                <button type="button" role="radio" aria-checked="true" tabindex="0" class="boss-chip aaa-boss-card active" data-boss="basilisk" style="--boss-col:#22c55e" title="Tử Xà Basilisk (24 HP) — Phun bóng độc &amp; trườn phá tường, nổi giận dưới 50% HP!">
+                  <img src="./assets/boss/basilisk_normal.png?v=17.4" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Basilisk</strong>
                     <span class="boss-card-hp">24 HP</span>
                   </span>
                 </button>
-                <button type="button" role="radio" aria-checked="false" class="boss-chip aaa-boss-card" data-boss="dementor" style="--boss-col:#38bdf8" title="Giám Ngục Dementor (26 HP) — Sương băng làm chậm &amp; độn thổ băng giá pha 2!">
-                  <img src="./assets/boss/dementor_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
+                <button type="button" role="radio" aria-checked="false" tabindex="-1" class="boss-chip aaa-boss-card" data-boss="dementor" style="--boss-col:#38bdf8" title="Giám Ngục Dementor (26 HP) — Sương băng làm chậm &amp; độn thổ băng giá pha 2!">
+                  <img src="./assets/boss/dementor_normal.png?v=17.4" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Dementor</strong>
                     <span class="boss-card-hp">26 HP</span>
                   </span>
                 </button>
-                <button type="button" role="radio" aria-checked="false" class="boss-chip aaa-boss-card" data-boss="horntail" style="--boss-col:#f97316" title="Rồng Đuôi Gai Hungary (28 HP) — Khạc tia lửa dọc hàng dài &amp; thả thùng pháo nổ!">
-                  <img src="./assets/boss/horntail_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
+                <button type="button" role="radio" aria-checked="false" tabindex="-1" class="boss-chip aaa-boss-card" data-boss="horntail" style="--boss-col:#f97316" title="Rồng Đuôi Gai Hungary (28 HP) — Khạc tia lửa dọc hàng dài &amp; thả thùng pháo nổ!">
+                  <img src="./assets/boss/horntail_normal.png?v=17.4" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Rồng Đuôi Gai</strong>
                     <span class="boss-card-hp">28 HP</span>
                   </span>
                 </button>
-                <button type="button" role="radio" aria-checked="false" class="boss-chip aaa-boss-card" data-boss="voldemort" style="--boss-col:#a855f7" title="Chúa Tể Voldemort (32 HP) — Độn thổ Avada Kedavra chữ thập &amp; cầu phép hắc ám pha 2!">
-                  <img src="./assets/boss/voldemort_normal.png?v=16.0" alt="" class="boss-card-img" width="44" height="44" decoding="async" />
+                <button type="button" role="radio" aria-checked="false" tabindex="-1" class="boss-chip aaa-boss-card" data-boss="voldemort" style="--boss-col:#a855f7" title="Chúa Tể Voldemort (32 HP) — Độn thổ Avada Kedavra chữ thập &amp; cầu phép hắc ám pha 2!">
+                  <img src="./assets/boss/voldemort_normal.png?v=17.4" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Voldemort</strong>
                     <span class="boss-card-hp">32 HP</span>
@@ -217,9 +217,9 @@
 
               <div class="adv-filter-row">
                 <div class="adv-filter-chips" role="group" aria-label="Lọc màn chơi">
-                  <button type="button" class="adv-filter-btn active" data-adv-filter="all">Tất cả</button>
-                  <button type="button" class="adv-filter-btn" data-adv-filter="boss">👑 Chỉ Trùm (111)</button>
-                  <button type="button" class="adv-filter-btn" data-adv-filter="incomplete">☆ Chưa 3★</button>
+                  <button type="button" class="adv-filter-btn active" data-adv-filter="all" aria-pressed="true">Tất cả</button>
+                  <button type="button" class="adv-filter-btn" data-adv-filter="boss" aria-pressed="false">👑 Chỉ Trùm (111)</button>
+                  <button type="button" class="adv-filter-btn" data-adv-filter="incomplete" aria-pressed="false">☆ Chưa 3★</button>
                 </div>
                 <div class="adv-jump-wrap">
                   <input id="adv-jump-input" type="number" min="1" max="777" placeholder="Tầng 1–777" aria-label="Nhảy tới tầng" />
@@ -306,7 +306,7 @@
       </div>
 
       <!-- Native <dialog> Controls Guide (Modern Web Guidance) -->
-      <dialog id="controls-dialog" class="aaa-controls-dialog" aria-labelledby="controls-dialog-title">
+      <dialog id="controls-dialog" class="aaa-controls-dialog" closedby="any" aria-labelledby="controls-dialog-title">
         <div class="aaa-dialog-head">
           <h2 id="controls-dialog-title">⌨️ PHÍM ĐIỀU KHIỂN HOGWARTS BOOM</h2>
           <button id="btn-controls-close" type="button" class="aaa-dialog-close" aria-label="Đóng bảng phím">✕</button>
@@ -329,6 +329,7 @@
               <li><span><kbd>Q</kbd> / <kbd>2</kbd></span><strong>Bắn Phi Tiêu xuyên rào pha lê</strong></li>
               <li><span><kbd>F1</kbd>–<kbd>F4</kbd></span><strong>Biểu cảm nhanh (Cứu · Haha · Chạy · Đỉnh)</strong></li>
               <li><span><kbd>V</kbd></span><strong>Đổi góc xem trận (20P Royale)</strong></li>
+              <li><span><kbd>ESC</kbd></span><strong>Tạm dừng trận đấu &amp; chỉnh âm lượng</strong></li>
               <li><span><kbd>P</kbd> · <kbd>M</kbd> · <kbd>TAB</kbd></span><strong>Đổi sắc màu · Nhạc · Ẩn/hiện HUD</strong></li>
             </ul>
           </div>
@@ -339,7 +340,7 @@
         <div class="quest-dlg-shell">
           <div class="quest-dlg-head">
             <div class="quest-dlg-title-wrap">
-              <h1 id="quest-dialog-title">🎁 ĐIỂM DANH &amp; NHIỆM VỤ NGÀY</h1>
+              <h2 id="quest-dialog-title">🎁 ĐIỂM DANH &amp; NHIỆM VỤ NGÀY</h2>
               <span id="quest-streak-badge" class="quest-streak-pill">🔥 Chuỗi 0 ngày</span>
             </div>
             <div class="quest-dlg-head-right">
@@ -354,7 +355,7 @@
             <section class="quest-section" aria-labelledby="quest-checkin-heading">
               <div class="quest-sec-head">
                 <div>
-                  <h2 id="quest-checkin-heading">📅 ĐIỂM DANH 7 NGÀY HOGWARTS</h2>
+                  <h3 id="quest-checkin-heading">📅 ĐIỂM DANH 7 NGÀY HOGWARTS</h3>
                   <p class="quest-sec-sub">Đăng nhập mỗi ngày nhận thưởng Galleon tăng dần — Ngày 7 nhận Rương Đại Sảnh 900 🪙!</p>
                 </div>
                 <button id="btn-claim-checkin" type="button" class="g-btn gold sm" autofocus>🎁 Điểm Danh Hôm Nay</button>
@@ -365,7 +366,7 @@
             <section class="quest-section" aria-labelledby="quest-daily-heading">
               <div class="quest-sec-head">
                 <div>
-                  <h2 id="quest-daily-heading">⚔️ 3 NHIỆM VỤ HÔM NAY</h2>
+                  <h3 id="quest-daily-heading">⚔️ 3 NHIỆM VỤ HÔM NAY</h3>
                   <p id="quest-date-label" class="quest-sec-sub">Tự động làm mới mỗi ngày · Chơi Offline, Phiêu Lưu 777 hoặc Online đều được tính!</p>
                 </div>
               </div>
@@ -412,8 +413,9 @@
           <button id="mini-use-remote" type="button" class="g-chip remote-chip" hidden disabled title="Kích nổ Bom Điều Khiển [X]">[X]</button>
           <button id="mini-use-needle" type="button" class="g-chip pink-chip" disabled title="Kim Chích thoát bóng [E]">[E] ×0</button>
           <button id="mini-use-dart" type="button" class="g-chip purple-chip" disabled title="Phi Tiêu phép thuật [Q]">[Q] ×0</button>
-          <button id="btn-toggle-hud" type="button" class="g-chip" title="Mở bảng thông số [Tab]">☰</button>
-          <button id="mini-rematch" type="button" class="g-chip gold-chip" title="Chơi lại">↻</button>
+          <button id="btn-toggle-hud" type="button" class="g-chip" title="Mở bảng thông số [Tab]" aria-label="Mở hoặc đóng bảng thông số" aria-expanded="false">☰</button>
+          <button id="mini-pause" type="button" class="g-chip" title="Tạm dừng &amp; âm thanh [Esc]" aria-label="Tạm dừng trận đấu">⏸</button>
+          <button id="mini-rematch" type="button" class="g-chip gold-chip" title="Chơi lại" aria-label="Chơi lại ván mới">↻</button>
           <button id="mini-back-menu" type="button" class="g-chip red" title="Về sảnh chính">Sảnh</button>
         </div>
       </header>
@@ -432,10 +434,14 @@
               <span id="boss-hp-text" class="boss-hp-text">24/24</span>
             </div>
 
-            <canvas id="boom-canvas" width="1200" height="1088" aria-label="Đấu trường Hogwarts Boom Online"></canvas>
+            <canvas id="boom-canvas" width="1200" height="1088" aria-label="Đấu trường Hogwarts Boom Online">Trình duyệt của bạn cần hỗ trợ HTML5 Canvas để chơi Hogwarts Boom Online.</canvas>
             <canvas id="corner-minimap" class="corner-minimap" width="232" height="188" hidden aria-hidden="true"></canvas>
-            <div id="hud-banner" class="hud-banner" hidden>3</div>
+            <div id="hud-banner" class="hud-banner" role="status" aria-live="polite" hidden>3</div>
             <div id="mobile-touch-hint" class="mobile-touch-hint" hidden aria-live="polite">👆 Lướt hướng để lái · Chạm ô để chạy</div>
+            <div id="desktop-controls-hint" class="desktop-controls-hint" hidden aria-live="polite">
+              <span>🎮 <kbd>WASD</kbd>/<kbd>↑↓←→</kbd> Chạy · <kbd>Space</kbd> Đặt Bóng · <kbd>R</kbd> Tuyệt Chiêu · <kbd>Esc</kbd> Tạm dừng</span>
+              <button id="btn-dismiss-desktop-hint" type="button" class="hint-close-btn" aria-label="Ẩn gợi ý điều khiển">✕</button>
+            </div>
           </div>
 
           <!-- Mobile Direct-Touch Action Controls (No Joystick — Tap/Drag Directly on Arena to Move!) -->
@@ -550,7 +556,7 @@
             <div class="items-main-row">
               <button id="btn-use-needle" type="button" class="item-slot-5a item-btn-5a" disabled title="Kim Chích thoát Bóng Nước [E]">
                 <span class="item-box-5a">
-                  <canvas id="icon-needle" width="72" height="72" class="item-icon-canvas"></canvas>
+                  <canvas id="icon-needle" width="72" height="72" class="item-icon-canvas" aria-hidden="true"></canvas>
                   <img id="img-needle" class="item-icon-img" alt="" hidden />
                   <span id="qty-needle" class="item-qty-badge" hidden>×0</span>
                 </span>
@@ -559,7 +565,7 @@
 
               <button id="btn-use-dart" type="button" class="item-slot-5a item-btn-5a" disabled title="Phi Tiêu cứu đồng đội hoặc nổ bóng từ xa [Q]">
                 <span class="item-box-5a">
-                  <canvas id="icon-dart" width="72" height="72" class="item-icon-canvas"></canvas>
+                  <canvas id="icon-dart" width="72" height="72" class="item-icon-canvas" aria-hidden="true"></canvas>
                   <img id="img-dart" class="item-icon-img" alt="" hidden />
                   <span id="qty-dart" class="item-qty-badge" hidden>×0</span>
                 </span>
@@ -579,17 +585,18 @@
             <div class="hud-sub-bar">
               <button id="btn-use-remote" type="button" class="hud-remote-btn" disabled title="Kích nổ Bom Điều Khiển [X]">[X] Nổ</button>
               <div class="hud-emote-strip" role="group" aria-label="Biểu cảm nhanh">
-                <button type="button" class="hud-emote-btn" data-emote="sos" title="Cứu tôi! [F1]">🆘</button>
-                <button type="button" class="hud-emote-btn" data-emote="haha" title="Haha! [F2]">😆</button>
-                <button type="button" class="hud-emote-btn" data-emote="warn" title="Coi chừng! [F3]">⚡</button>
-                <button type="button" class="hud-emote-btn" data-emote="gg" title="Đỉnh quá! [F4]">🏆</button>
+                <button type="button" class="hud-emote-btn" data-emote="sos" title="Cứu tôi! [F1]" aria-label="Biểu cảm Cứu tôi">🆘</button>
+                <button type="button" class="hud-emote-btn" data-emote="haha" title="Haha! [F2]" aria-label="Biểu cảm Haha">😆</button>
+                <button type="button" class="hud-emote-btn" data-emote="warn" title="Coi chừng! [F3]" aria-label="Biểu cảm Coi chừng">⚡</button>
+                <button type="button" class="hud-emote-btn" data-emote="gg" title="Đỉnh quá! [F4]" aria-label="Biểu cảm Đỉnh quá">🏆</button>
               </div>
             </div>
           </div>
 
           <!-- 4. Ultra-Slim Bottom Utility Row -->
           <div class="side-footer-5a">
-            <button id="btn-rematch" type="button" class="util-btn gold" title="Chơi lại ván mới">↻ Chơi lại</button>
+            <button id="btn-pause-game" type="button" class="util-btn icon" title="Tạm dừng &amp; âm thanh [Esc]" aria-label="Tạm dừng và cài đặt âm thanh">⏸</button>
+            <button id="btn-rematch" type="button" class="util-btn gold" title="Chơi lại ván mới">↻ Lại</button>
             <button id="btn-toggle-mute" type="button" class="util-btn icon util-btn-sound" title="Bật/Tắt âm thanh [M]" aria-label="Âm thanh"><svg class="util-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.8a8.8 8.8 0 0 1 0 12.4"/></svg></button>
             <button id="btn-toggle-crt" type="button" class="util-btn icon" title="Đổi sắc màu HD/Vivid [P]" aria-label="Sắc màu">HD</button>
             <button id="btn-back-menu" type="button" class="util-btn danger" title="Quay về sảnh chính">Sảnh</button>
@@ -597,8 +604,37 @@
         </aside>
       </div>
 
-      <!-- End Match Summary Modal -->
-      <div id="screen-end" class="end-overlay match-overlay" hidden>
+      <!-- Native <dialog> Pause & Audio Settings Menu (Modern Web Guidance) -->
+      <dialog id="pause-dialog" class="aaa-pause-dialog" closedby="any" aria-labelledby="pause-dialog-title">
+        <div class="pause-dlg-shell">
+          <div class="aaa-dialog-head">
+            <h2 id="pause-dialog-title">⏸ TẠM DỪNG TRẬN ĐẤU</h2>
+            <button id="btn-pause-close" type="button" class="aaa-dialog-close" aria-label="Tiếp tục trận đấu">✕</button>
+          </div>
+          <p id="pause-online-note" class="pause-online-note" hidden>🌐 Trận Online vẫn đang chạy trên máy chủ — bạn có thể chỉnh âm lượng nhanh hoặc quay lại ngay.</p>
+          <div class="pause-audio-box">
+            <div class="pause-slider-row">
+              <label for="pause-bgm-range">🎵 Nhạc nền (BGM)</label>
+              <input id="pause-bgm-range" type="range" min="0" max="100" step="5" value="80" />
+              <span id="pause-bgm-val" class="pause-slider-val">80%</span>
+            </div>
+            <div class="pause-slider-row">
+              <label for="pause-sfx-range">🔊 Hiệu ứng (SFX)</label>
+              <input id="pause-sfx-range" type="range" min="0" max="100" step="5" value="100" />
+              <span id="pause-sfx-val" class="pause-slider-val">100%</span>
+            </div>
+            <button id="btn-pause-mute" type="button" class="aaa-ghost-btn pause-mute-btn">🔊 Âm thanh: ĐANG BẬT</button>
+          </div>
+          <div class="pause-actions">
+            <button id="btn-pause-resume" type="button" class="g-btn emerald" autofocus>▶ TIẾP TỤC</button>
+            <button id="btn-pause-rematch" type="button" class="g-btn gold">↻ CHƠI LẠI</button>
+            <button id="btn-pause-menu" type="button" class="g-btn danger">🏠 VỀ SẢNH</button>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Native <dialog> End Match Summary Modal (Modern Web Guidance Top-Layer) -->
+      <dialog id="screen-end" class="end-overlay match-overlay" closedby="none" aria-labelledby="end-title" hidden>
         <div class="end-victory-halo" aria-hidden="true"></div>
         <div class="end-modal boom-frame">
           <div id="end-winner-showcase" class="end-winner-showcase" hidden></div>
@@ -620,10 +656,10 @@
           <div class="end-actions">
             <button id="btn-end-menu" type="button" class="g-btn sky">VỀ SẢNH CHÍNH</button>
             <a id="btn-end-store" href="./store.html" class="g-btn gold">🛒 CỬA HÀNG</a>
-            <button id="btn-end-replay" type="button" class="g-btn emerald">ĐẤU VÁN MỚI →</button>
+            <button id="btn-end-replay" type="button" class="g-btn emerald" autofocus>ĐẤU VÁN MỚI →</button>
           </div>
         </div>
-      </div>
+      </dialog>
       <!-- Native <dialog> Modals for Single Player Adventure (Clear + 3-Card Buff Draft & Fail Retry) -->
       <dialog id="adventure-clear-dialog" class="adv-dialog boom-frame" closedby="none" aria-labelledby="adv-clear-title">
         <div class="adv-dialog-inner">
@@ -644,11 +680,12 @@
         </div>
       </dialog>
 
-      <dialog id="adventure-fail-dialog" class="adv-dialog adv-dialog-fail boom-frame" aria-labelledby="adv-fail-title">
+      <dialog id="adventure-fail-dialog" class="adv-dialog adv-dialog-fail boom-frame" closedby="none" aria-labelledby="adv-fail-title">
         <div class="adv-dialog-inner">
           <div class="adv-fail-emoji" aria-hidden="true">💔</div>
           <h2 id="adv-fail-title" class="adv-dialog-title">HẾT TIM TẠI TẦNG #1!</h2>
           <p id="adv-fail-sub" class="adv-dialog-sub">Đừng nản chí — bạn được hồi đầy Tim và giữ nguyên Bùa của chuyến đi để thử lại ngay!</p>
+          <div id="adv-fail-reward" class="adv-clear-reward" hidden></div>
           <div class="adv-dialog-actions">
             <button id="btn-adv-fail-map" type="button" class="g-btn sky">🗺️ VỀ BẢN ĐỒ 777</button>
             <button id="btn-adv-fail-retry" type="button" class="g-btn emerald" autofocus>↻ THỬ LẠI TẦNG NÀY →</button>
@@ -658,6 +695,6 @@
     </section>
   </div>
 
-  <script type="module" src="./src/main.js?v=16.8"></script>
+  <script type="module" src="./src/main.js?v=17.4"></script>
 </body>
 </html>

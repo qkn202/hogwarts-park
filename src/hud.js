@@ -1,4 +1,4 @@
-// HOGWARTS BOOM ONLINE — Option 5A Boom 2007 Classic HUD, 4-Starter Unlock Store, 20-Wizard Roster, 4 Bosses, Ultimates [R], Quick Emotes & Online Lobby (v16.6)
+// HOGWARTS BOOM ONLINE — Option 5A Boom 2007 Classic HUD, Pause/Audio Controls, 4-Starter Store, 20-Wizard Roster, 4 Bosses, Ultimates [R], Quick Emotes & Online Lobby (v17.4)
 import {
   CHARACTERS,
   CHAR_BY_ID,
@@ -7,28 +7,28 @@ import {
   BOSSES,
   BOSS_BY_ID,
   getDefaultBossForMap,
-  EMOTES,
   EMOTE_BY_ID
-} from '../shared/catalog.mjs?v=15.1';
+} from '../shared/catalog.mjs';
 import {
   STORE_OFFER_BY_ID,
   isCharacterUnlocked,
   getUnlockedCharacters,
   getOrderedRosterForDock
-} from '../shared/store-catalog.mjs?v=16.8';
+} from '../shared/store-catalog.mjs';
 import {
   loadStoreState,
   getSafeSelectedCharId,
   getEquippedCosmetics,
-  saveSelectedCharId
-} from './store-manager.js?v=16.8';
+  saveSelectedCharId,
+  waitForStoreSync
+} from './store-manager.js';
 import {
   getQuestDashboardData,
   claimTodayCheckIn,
   claimDailyQuest,
   claimAllClearBonus
-} from './quest-manager.js?v=16.8';
-import { MAPS } from '../shared/maps.mjs?v=15.1';
+} from './quest-manager.js';
+import { MAPS } from '../shared/maps.mjs';
 import {
   ADVENTURE_TOTAL_STAGES,
   ADVENTURE_ACTS,
@@ -36,16 +36,18 @@ import {
   MUTATOR_CATALOG,
   ADVENTURE_BUFF_BY_ID,
   getActForStage
-} from '../shared/adventure-data.mjs?v=15.1';
-import { getAdventureStageSummary } from '../shared/adventure-stages.mjs?v=15.1';
+} from '../shared/adventure-data.mjs';
+import { getAdventureStageSummary } from '../shared/adventure-stages.mjs';
 import {
   loadAdventureProgress,
   getTotalStars,
   setSandboxUnlock,
   isStageUnlocked
-} from './adventure-store.js?v=15.1';
+} from './adventure-store.js';
+import { playSharedUiChime } from './audio.js';
 
-const ASSET_VER = '15.0';
+const ASSET_VER = '17.4';
+const PLAYER_NAME_STORAGE_KEY = 'hogwarts_boom_player_name_v1';
 const CLASSIC_PORTRAIT_IDS = new Set(['harry', 'hermione', 'ron', 'draco', 'luna', 'hagrid']);
 
 const ULT_ICONS = Object.freeze({
@@ -268,6 +270,7 @@ export class BoomHUD {
     this.lastAdvBuffSig = '';
     this.selectedTeam = 0;
     this.inOnlineLobby = false;
+    this.staticHostDetected = false;
     this.roomRefreshTimer = null;
     this.lastNetStatus = null;
     this.emoteCooldownUntil = 0;
@@ -285,15 +288,15 @@ export class BoomHUD {
     this.deathSeq = 0;
     this.rosterTimerEls = new Map();
     this.rosterBubbleEls = new Map();
+    this.emoteButtons = [...document.querySelectorAll('.hud-emote-btn[data-emote]')];
 
     this.el = {
       menu: document.getElementById('screen-menu'),
       menuShell: document.querySelector('#screen-menu .menu-shell'),
-      storeScreen: document.getElementById('screen-store'),
       gameView: document.getElementById('screen-game'),
       endModal: document.getElementById('screen-end'),
       endModalBox: document.querySelector('#screen-end .end-modal'),
-      // Store, Wallet & Daily Quests controls
+      // Lobby Topbar, Daily Quests & Pause Controls
       btnQuestsOpen: document.getElementById('btn-quests-open'),
       questBadgeCount: document.getElementById('quest-badge-count'),
       questDialog: document.getElementById('quest-dialog'),
@@ -307,28 +310,25 @@ export class BoomHUD {
       questBonusLabel: document.getElementById('quest-bonus-label'),
       btnClaimQuestBonus: document.getElementById('btn-claim-quest-bonus'),
       questToast: document.getElementById('quest-toast'),
-      btnWalletOpen: document.getElementById('btn-wallet-open'),
       lobbyWalletAmount: document.getElementById('lobby-wallet-amount'),
       btnStoreOpen: document.getElementById('btn-store-open'),
+      btnLobbyMute: document.getElementById('btn-lobby-mute'),
       heroUnlockPill: document.getElementById('hero-unlock-pill'),
-      btnStoreBack: document.getElementById('btn-store-back'),
-      storeOwnedPill: document.getElementById('store-owned-pill'),
-      storeWalletAmount: document.getElementById('store-wallet-amount'),
-      btnStoreVaultJump: document.getElementById('btn-store-vault-jump'),
-      storeTablist: document.getElementById('store-tablist'),
-      storeHouseFilters: document.getElementById('store-house-filters'),
-      storeWizardsPanel: document.getElementById('store-wizards-panel'),
-      storeWizardGrid: document.getElementById('store-wizard-grid'),
-      storeVaultPanel: document.getElementById('store-vault-panel'),
-      storeVaultGrid: document.getElementById('store-vault-grid'),
-      storeToast: document.getElementById('store-toast'),
-      storePurchaseDialog: document.getElementById('store-purchase-dialog'),
-      storeDialogTitle: document.getElementById('store-dialog-title'),
-      storeDlgBody: document.getElementById('store-dlg-body'),
-      btnStoreDlgClose: document.getElementById('btn-store-dlg-close'),
-      btnStoreDlgCancel: document.getElementById('btn-store-dlg-cancel'),
-      btnStoreDlgVault: document.getElementById('btn-store-dlg-vault'),
-      btnStoreDlgConfirm: document.getElementById('btn-store-dlg-confirm'),
+      // Pause & Audio Dialog
+      pauseDialog: document.getElementById('pause-dialog'),
+      pauseDialogTitle: document.getElementById('pause-dialog-title'),
+      pauseOnlineNote: document.getElementById('pause-online-note'),
+      btnPauseClose: document.getElementById('btn-pause-close'),
+      btnPauseResume: document.getElementById('btn-pause-resume'),
+      btnPauseRematch: document.getElementById('btn-pause-rematch'),
+      btnPauseMenu: document.getElementById('btn-pause-menu'),
+      btnPauseMute: document.getElementById('btn-pause-mute'),
+      pauseBgmRange: document.getElementById('pause-bgm-range'),
+      pauseBgmVal: document.getElementById('pause-bgm-val'),
+      pauseSfxRange: document.getElementById('pause-sfx-range'),
+      pauseSfxVal: document.getElementById('pause-sfx-val'),
+      btnPauseGame: document.getElementById('btn-pause-game'),
+      miniPause: document.getElementById('mini-pause'),
       // Menu controls
       modeSelect: document.getElementById('game-mode-select'),
       charRosterSection: document.getElementById('char-roster-section'),
@@ -381,7 +381,6 @@ export class BoomHUD {
       lobbyTeamPick: document.getElementById('lobby-team-pick'),
       playerName: document.getElementById('player-name'),
       roomCodeInput: document.getElementById('room-code-input'),
-      btnQuickPlay: document.getElementById('btn-quick-play'),
       btnStartOffline: document.getElementById('btn-start-offline'),
       btnCreateRoom: document.getElementById('btn-create-room'),
       btnJoinRoom: document.getElementById('btn-join-room'),
@@ -443,10 +442,12 @@ export class BoomHUD {
       advFailDialog: document.getElementById('adventure-fail-dialog'),
       advFailTitle: document.getElementById('adv-fail-title'),
       advFailSub: document.getElementById('adv-fail-sub'),
+      advFailReward: document.getElementById('adv-fail-reward'),
       btnAdvFailRetry: document.getElementById('btn-adv-fail-retry'),
       btnAdvFailMap: document.getElementById('btn-adv-fail-map'),
       // Royale 20P Tactical Panel
       hudRoyalePanel: document.getElementById('hud-royale-panel'),
+      hudMinimapBox: document.querySelector('.royale-minimap-wrap'),
       royaleAliveCount: document.getElementById('royale-alive-count'),
       royaleMyKo: document.getElementById('royale-my-ko'),
       royaleTeamScore: document.getElementById('royale-team-score'),
@@ -572,7 +573,7 @@ export class BoomHUD {
       this.el.bossMvpBoard.innerHTML = '';
     }
     if (this.el.gameView) {
-      this.el.gameView.classList.remove('is-royale-mode', 'is-spectating');
+      this.el.gameView.classList.remove('is-royale-mode', 'is-mega-radar', 'is-spectating');
     }
   }
 
@@ -582,7 +583,6 @@ export class BoomHUD {
       this.el.modeSelect.value = mode;
       this.el.modeSelect.dataset.mode = mode;
     }
-    document.querySelectorAll('.mode-tab').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   }
 
   handleModeChange(nextMode) {
@@ -608,6 +608,21 @@ export class BoomHUD {
   }
 
   buildMenu() {
+    if (this.el.playerName) {
+      try {
+        const savedName = window.localStorage?.getItem(PLAYER_NAME_STORAGE_KEY);
+        if (savedName && savedName.trim()) this.el.playerName.value = savedName.trim().slice(0, 18);
+      } catch (_) {}
+      const persistName = () => {
+        try {
+          const v = this.el.playerName.value.trim().slice(0, 18);
+          if (v) window.localStorage?.setItem(PLAYER_NAME_STORAGE_KEY, v);
+        } catch (_) {}
+      };
+      this.el.playerName.addEventListener('input', persistName);
+      this.el.playerName.addEventListener('change', persistName);
+    }
+
     if (this.el.modeSelect) {
       this.el.modeSelect.value = this.selectedMode;
       this.el.modeSelect.dataset.mode = this.selectedMode;
@@ -615,23 +630,34 @@ export class BoomHUD {
         this.handleModeChange(this.el.modeSelect.value);
       });
     }
-    document.querySelectorAll('.mode-tab').forEach((btn) => {
-      btn.addEventListener('click', () => this.handleModeChange(btn.dataset.mode));
-    });
 
     if (this.el.bossPickerBar) {
-      this.el.bossPickerBar.querySelectorAll('.boss-chip').forEach((chip) => {
-        chip.addEventListener('click', () => {
-          const bossId = chip.dataset.boss;
-          if (!bossId || !Object.hasOwn(BOSS_BY_ID, bossId)) return;
-          this.selectedBossId = bossId;
-          const boss = BOSS_BY_ID[bossId];
-          if (boss && Number.isInteger(boss.defaultMapIndex)) {
-            this.selectedMapIndex = boss.defaultMapIndex;
-            this.updateMapHighlight();
+      const bossChips = [...this.el.bossPickerBar.querySelectorAll('.boss-chip')];
+      const selectBossChip = (chip, focusIt = false) => {
+        const bossId = chip.dataset.boss;
+        if (!bossId || !Object.hasOwn(BOSS_BY_ID, bossId)) return;
+        this.selectedBossId = bossId;
+        const boss = BOSS_BY_ID[bossId];
+        if (boss && Number.isInteger(boss.defaultMapIndex)) {
+          this.selectedMapIndex = boss.defaultMapIndex;
+          this.updateMapHighlight();
+        }
+        this.updateBossChipHighlight();
+        this.syncModeUI();
+        if (focusIt) chip.focus();
+      };
+      bossChips.forEach((chip, idx) => {
+        chip.addEventListener('click', () => selectBossChip(chip, false));
+        chip.addEventListener('keydown', (e) => {
+          let nextIdx = null;
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % bossChips.length;
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIdx = (idx - 1 + bossChips.length) % bossChips.length;
+          else if (e.key === 'Home') nextIdx = 0;
+          else if (e.key === 'End') nextIdx = bossChips.length - 1;
+          if (nextIdx !== null) {
+            e.preventDefault();
+            selectBossChip(bossChips[nextIdx], true);
           }
-          this.updateBossChipHighlight();
-          this.syncModeUI();
         });
       });
     }
@@ -704,16 +730,19 @@ export class BoomHUD {
     if (!this.el.advActTabs) return;
     const prog = this.adventureProgress;
     this.el.advActTabs.innerHTML = '';
+    const tabBtns = [];
     for (const act of ADVENTURE_ACTS) {
       let actStars = 0;
       for (let s = act.startStage; s <= act.endStage; s++) {
         actStars += prog.stageStars[s] || 0;
       }
+      const isSelected = act.id === this.adventureActId;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.role = 'tab';
-      btn.className = `adv-act-btn${act.id === this.adventureActId ? ' active' : ''}`;
-      btn.setAttribute('aria-selected', act.id === this.adventureActId ? 'true' : 'false');
+      btn.tabIndex = isSelected ? 0 : -1;
+      btn.className = `adv-act-btn${isSelected ? ' active' : ''}`;
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
       btn.title = `${act.name} (Tầng ${act.startStage}–${act.endStage}) — ${act.desc}`;
       btn.innerHTML = `
         <strong>${escHtml(act.shortName)}</strong>
@@ -725,8 +754,25 @@ export class BoomHUD {
         this.renderAdventureActTabs();
         this.renderAdventureStageGrid();
       });
+      tabBtns.push({ btn, actId: act.id });
       this.el.advActTabs.appendChild(btn);
     }
+    tabBtns.forEach(({ btn }, idx) => {
+      btn.addEventListener('keydown', (e) => {
+        let nextIdx = null;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabBtns.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabBtns.length) % tabBtns.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabBtns.length - 1;
+        if (nextIdx !== null) {
+          e.preventDefault();
+          this.adventureActId = tabBtns[nextIdx].actId;
+          this.renderAdventureActTabs();
+          this.renderAdventureStageGrid();
+          this.el.advActTabs.querySelectorAll('[role="tab"]')[nextIdx]?.focus();
+        }
+      });
+    });
   }
 
   renderAdventureStageGrid() {
@@ -897,7 +943,7 @@ export class BoomHUD {
     }
   }
 
-  showAdventureFailDialog(snap) {
+  showAdventureFailDialog(snap, reward = null) {
     const dlg = this.el.advFailDialog;
     if (!dlg) return;
     const adv = snap.adventure;
@@ -906,6 +952,16 @@ export class BoomHUD {
     }
     if (this.el.advFailSub) {
       this.el.advFailSub.textContent = `Tiến độ mục tiêu: ${adv?.objectiveText || '—'} · Nhấn Thử Lại để hồi đầy Tim và giữ nguyên Bùa của chuyến đi!`;
+    }
+    if (this.el.advFailReward) {
+      if (reward && reward.amount > 0) {
+        const questCount = reward.newlyCompletedQuests?.length || 0;
+        const questNote = questCount > 0 ? ` · 🎯 Xong ${questCount} Nhiệm Vụ Ngày!` : '';
+        this.el.advFailReward.hidden = false;
+        this.el.advFailReward.textContent = `🪙 +${reward.amount.toLocaleString('vi-VN')} Galleon · ${reward.label}${questNote}`;
+      } else {
+        this.el.advFailReward.hidden = true;
+      }
     }
     if (!dlg.open) {
       dlg.returnValue = '';
@@ -920,6 +976,7 @@ export class BoomHUD {
         const isSelected = chip.dataset.boss === this.selectedBossId;
         chip.classList.toggle('active', isSelected);
         chip.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+        chip.tabIndex = isSelected ? 0 : -1;
       });
     }
     if (this.el.lobbyBossSelect && Object.hasOwn(BOSS_BY_ID, this.selectedBossId)) {
@@ -927,13 +984,18 @@ export class BoomHUD {
     }
   }
 
+  setStaticHostDetected(detected) {
+    this.staticHostDetected = Boolean(detected);
+    this.syncRoomAutoRefresh();
+  }
+
   syncRoomAutoRefresh() {
     const shouldPoll = Boolean(
-      this.el.menu && !this.el.menu.hidden && this.selectedMode === 'online' && !this.inOnlineLobby
+      this.el.menu && !this.el.menu.hidden && this.selectedMode === 'online' && !this.inOnlineLobby && !this.staticHostDetected
     );
     if (shouldPoll && !this.roomRefreshTimer) {
       this.roomRefreshTimer = setInterval(() => {
-        if (!this.el.menu.hidden && this.selectedMode === 'online' && !this.inOnlineLobby) {
+        if (!this.el.menu.hidden && this.selectedMode === 'online' && !this.inOnlineLobby && !this.staticHostDetected) {
           this.cb.onRefreshRooms?.({ silent: true });
         }
       }, 5000);
@@ -1007,26 +1069,7 @@ export class BoomHUD {
   }
 
   playQuestChime() {
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      [587.33, 739.99, 880, 1174.66].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.value = freq;
-        const t = ctx.currentTime + i * 0.06;
-        gain.gain.setValueAtTime(0.001, t);
-        gain.gain.exponentialRampToValueAtTime(0.10, t + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.24);
-      });
-      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
-    } catch (_) {}
+    playSharedUiChime('quest');
   }
 
   openQuestDialog() {
@@ -1166,11 +1209,12 @@ export class BoomHUD {
     this.showQuestToast(`👑 Đã mở Rương Hoàn Thành 3/3! Nhận +${res.reward.toLocaleString('vi-VN')} Galleon!`);
   }
 
-  openStore({ tab = null, focusCharId = null } = {}) {
+  async openStore({ tab = null, focusCharId = null } = {}) {
     const qs = new URLSearchParams();
     if (tab) qs.set('tab', tab);
     if (focusCharId && Object.hasOwn(CHAR_BY_ID, focusCharId)) qs.set('buy', focusCharId);
     const query = qs.toString();
+    await waitForStoreSync(1500);
     window.location.href = `./store.html${query ? `?${query}` : ''}`;
   }
 
@@ -1201,6 +1245,14 @@ export class BoomHUD {
       return;
     }
     this.atlas.drawPortrait(cv, charId, 'normal');
+    // Lazy-fetch single wizard front sprite (~20 KB) when non-starter is previewed in Lobby!
+    if (typeof this.atlas.ensureCharPreview === 'function') {
+      this.atlas.ensureCharPreview(charId).then((loaded) => {
+        if (loaded && this.selectedCharId === charId && cv === this.el.charAvatarCanvas) {
+          this.drawFigureOnCanvas(cv, charId);
+        }
+      }).catch(() => {});
+    }
   }
 
   drawHeroPedestalFigure(charId) {
@@ -1211,7 +1263,7 @@ export class BoomHUD {
     const dock = this.el.charDock;
     if (!dock) return;
     const ordered = getOrderedRosterForDock(this.storeState);
-    const sig = `${this.storeState.unlockedChars.join(',')}|${this.assetRev}`;
+    const sig = this.storeState.unlockedChars.join(',');
     if (dock.dataset.unlockSig === sig && dock.children.length === ordered.length) return;
     dock.dataset.unlockSig = sig;
     dock.innerHTML = '';
@@ -1626,8 +1678,72 @@ export class BoomHUD {
 
   bindEvents() {
     this.el.btnStartOffline.addEventListener('click', () => this.triggerPlay());
-    if (this.el.btnQuickPlay) {
-      this.el.btnQuickPlay.addEventListener('click', () => this.triggerPlay());
+    if (this.el.btnLobbyMute) {
+      this.el.btnLobbyMute.addEventListener('click', () => this.cb.onToggleMute?.());
+    }
+    if (this.el.btnPauseGame) {
+      this.el.btnPauseGame.addEventListener('click', () => this.cb.onTogglePause?.());
+    }
+    if (this.el.miniPause) {
+      this.el.miniPause.addEventListener('click', () => this.cb.onTogglePause?.());
+    }
+    if (this.el.btnPauseClose) {
+      this.el.btnPauseClose.addEventListener('click', () => this.cb.onResumePause?.());
+    }
+    if (this.el.btnPauseResume) {
+      this.el.btnPauseResume.addEventListener('click', () => this.cb.onResumePause?.());
+    }
+    if (this.el.btnPauseRematch) {
+      this.el.btnPauseRematch.addEventListener('click', () => {
+        this.closePauseDialog();
+        this.cb.onRematch?.();
+      });
+    }
+    if (this.el.btnPauseMenu) {
+      this.el.btnPauseMenu.addEventListener('click', () => {
+        this.closePauseDialog();
+        this.cb.onReturnMenu?.();
+      });
+    }
+    if (this.el.btnPauseMute) {
+      this.el.btnPauseMute.addEventListener('click', () => this.cb.onToggleMute?.());
+    }
+    if (this.el.pauseBgmRange) {
+      this.el.pauseBgmRange.addEventListener('input', () => {
+        this.cb.onSetBgmVolume?.(Number(this.el.pauseBgmRange.value) / 100);
+      });
+    }
+    if (this.el.pauseSfxRange) {
+      this.el.pauseSfxRange.addEventListener('input', () => {
+        this.cb.onSetSfxVolume?.(Number(this.el.pauseSfxRange.value) / 100);
+      });
+    }
+    const bindBackdropLightDismiss = (dlg, onDismiss) => {
+      if (!dlg || typeof HTMLDialogElement === 'undefined' || 'closedBy' in HTMLDialogElement.prototype) return;
+      const outside = (ev) => {
+        const r = dlg.getBoundingClientRect();
+        return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dlg.addEventListener('pointerdown', (ev) => { pressedOutside = outside(ev); });
+      dlg.addEventListener('pointerup', (ev) => {
+        if (pressedOutside && outside(ev)) onDismiss();
+        pressedOutside = false;
+      });
+    };
+
+    if (this.el.pauseDialog) {
+      this.el.pauseDialog.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        this.cb.onResumePause?.();
+      });
+      this.el.pauseDialog.addEventListener('close', () => {
+        if (this.el.pauseDialog.returnValue !== 'programmatic') {
+          this.cb.onResumePause?.();
+        }
+        this.el.pauseDialog.returnValue = '';
+      });
+      bindBackdropLightDismiss(this.el.pauseDialog, () => this.cb.onResumePause?.());
     }
 
     this.el.btnCreateRoom.addEventListener('click', () => {
@@ -1649,7 +1765,10 @@ export class BoomHUD {
       this.cb.onJoinRoom({ code, name: this.getPlayerName(), charId: this.selectedCharId });
     });
 
-    this.el.btnRefreshRooms.addEventListener('click', () => this.cb.onRefreshRooms());
+    this.el.btnRefreshRooms.addEventListener('click', () => {
+      this.staticHostDetected = false;
+      this.cb.onRefreshRooms();
+    });
     this.el.btnOnlineStart.addEventListener('click', () => this.cb.onStartOnline());
     this.el.btnOnlineLeave.addEventListener('click', () => this.cb.onLeaveOnline());
 
@@ -1700,7 +1819,7 @@ export class BoomHUD {
     this.el.btnUseDart.addEventListener('click', () => this.cb.onTriggerItem('dart'));
     if (this.el.btnUseUlt) this.el.btnUseUlt.addEventListener('click', () => this.cb.onTriggerItem('ultimate'));
     if (this.el.btnUseRemote) this.el.btnUseRemote.addEventListener('click', () => this.cb.onTriggerItem('remote'));
-    document.querySelectorAll('.hud-emote-btn[data-emote]').forEach((btn) => {
+    this.emoteButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const emoteId = btn.dataset.emote;
         if (!emoteId || !Object.hasOwn(EMOTE_BY_ID, emoteId)) return;
@@ -1723,6 +1842,21 @@ export class BoomHUD {
     if (this.el.hudBackdrop) this.el.hudBackdrop.addEventListener('click', () => this.setSideHudOpen(false));
     this.el.btnEndReplay.addEventListener('click', () => this.cb.onRematch());
     this.el.btnEndMenu.addEventListener('click', () => this.cb.onReturnMenu());
+    if (this.el.endModal) {
+      this.el.endModal.addEventListener('cancel', (e) => {
+        e.preventDefault();
+      });
+    }
+    if (this.el.advClearDialog) {
+      this.el.advClearDialog.addEventListener('cancel', (e) => {
+        e.preventDefault();
+      });
+    }
+    if (this.el.advFailDialog) {
+      this.el.advFailDialog.addEventListener('cancel', (e) => {
+        e.preventDefault();
+      });
+    }
 
     // Adventure 777-Stage Menu & Dialog Controls
     if (this.el.btnAdvResume) {
@@ -1759,7 +1893,11 @@ export class BoomHUD {
     document.querySelectorAll('.adv-filter-btn[data-adv-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.adventureFilter = btn.dataset.advFilter || 'all';
-        document.querySelectorAll('.adv-filter-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.adv-filter-btn').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
         this.renderAdventureStageGrid();
       });
     });
@@ -1902,11 +2040,7 @@ export class BoomHUD {
     if (this.el.btnControlsOpen) this.el.btnControlsOpen.addEventListener('click', openControls);
     if (this.el.btnControlsFooter) this.el.btnControlsFooter.addEventListener('click', openControls);
     if (this.el.btnControlsClose) this.el.btnControlsClose.addEventListener('click', closeControls);
-    if (this.el.controlsDialog) {
-      this.el.controlsDialog.addEventListener('click', (e) => {
-        if (e.target === this.el.controlsDialog) closeControls();
-      });
-    }
+    bindBackdropLightDismiss(this.el.controlsDialog, closeControls);
 
     // Native <dialog> Daily Quests & 7-Day Check-In
     if (this.el.btnQuestsOpen) {
@@ -1918,36 +2052,14 @@ export class BoomHUD {
     if (this.el.btnClaimQuestBonus) {
       this.el.btnClaimQuestBonus.addEventListener('click', () => this.handleClaimQuestBonus());
     }
-    if (this.el.questDialog && typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
-      const outside = (ev) => {
-        const r = this.el.questDialog.getBoundingClientRect();
-        return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-      };
-      let pressedOutside = false;
-      this.el.questDialog.addEventListener('pointerdown', (ev) => { pressedOutside = outside(ev); });
-      this.el.questDialog.addEventListener('pointerup', (ev) => {
-        if (pressedOutside && outside(ev)) this.el.questDialog.close();
-        pressedOutside = false;
-      });
-    }
-    window.addEventListener('pageshow', () => {
-      this.refreshStoreState();
-      this.refreshQuestState();
-      this.renderCharSpotlight();
-    });
-    window.addEventListener('storage', () => {
-      this.refreshStoreState();
-      this.refreshQuestState();
-      this.renderCharSpotlight();
-    });
+    bindBackdropLightDismiss(this.el.questDialog, () => this.el.questDialog?.close());
     this.refreshQuestState();
 
     // Reset returnValue on close per Modern Web Guidance!
-    for (const dlg of [this.el.advClearDialog, this.el.advFailDialog, this.el.controlsDialog, this.el.questDialog, this.el.storePurchaseDialog]) {
+    for (const dlg of [this.el.advClearDialog, this.el.advFailDialog, this.el.controlsDialog, this.el.questDialog]) {
       if (!dlg) continue;
       dlg.addEventListener('close', () => {
         dlg.returnValue = '';
-        if (dlg === this.el.storePurchaseDialog) this.storePendingDialog = null;
       });
     }
   }
@@ -2054,10 +2166,6 @@ export class BoomHUD {
       this.el.bossPickerBar.hidden = !isBoss;
     }
     this.el.btnStartOffline.hidden = isOnline;
-    if (this.el.btnQuickPlay) {
-      this.el.btnQuickPlay.hidden = isOnline;
-      this.el.btnQuickPlay.disabled = isOnline;
-    }
     this.updateMapBadges();
     this.renderMapBriefing();
     if (this.el.mapSectionLabel) {
@@ -2315,12 +2423,18 @@ export class BoomHUD {
     if (this.isNarrowViewport()) {
       this.el.sideHud.classList.toggle('drawer-open', open);
       if (this.el.hudBackdrop) this.el.hudBackdrop.classList.toggle('visible', open);
-      if (this.el.btnToggleHud) this.el.btnToggleHud.textContent = open ? '✕' : '☰';
+      if (this.el.btnToggleHud) {
+        this.el.btnToggleHud.textContent = open ? '✕' : '☰';
+        this.el.btnToggleHud.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
     } else {
       this.el.gameView.classList.toggle('desktop-hud-collapsed', !open);
       this.el.sideHud.classList.remove('drawer-open');
       if (this.el.hudBackdrop) this.el.hudBackdrop.classList.remove('visible');
-      if (this.el.btnToggleHud) this.el.btnToggleHud.textContent = open ? '✕' : '☰ HUD';
+      if (this.el.btnToggleHud) {
+        this.el.btnToggleHud.textContent = open ? '✕' : '☰ HUD';
+        this.el.btnToggleHud.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
     }
     if (!open && document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
@@ -2357,7 +2471,10 @@ export class BoomHUD {
         this.el.gameView.classList.remove('desktop-hud-collapsed');
         if (this.el.sideHud) this.el.sideHud.classList.remove('drawer-open');
         if (this.el.hudBackdrop) this.el.hudBackdrop.classList.remove('visible');
-        if (this.el.btnToggleHud) this.el.btnToggleHud.textContent = '☰';
+        if (this.el.btnToggleHud) {
+          this.el.btnToggleHud.textContent = '☰';
+          this.el.btnToggleHud.setAttribute('aria-expanded', 'false');
+        }
         this.el.gameView.scrollTop = 0;
         if (document.activeElement && typeof document.activeElement.blur === 'function') {
           document.activeElement.blur();
@@ -2382,10 +2499,62 @@ export class BoomHUD {
       if (this.el.endRankBanner) this.el.endRankBanner.hidden = true;
       if (this.el.endRewardBanner) this.el.endRewardBanner.hidden = true;
       if (this.el.bossMvpBoard) this.el.bossMvpBoard.hidden = true;
-      this.el.endModal.hidden = true;
+      this.closeEndModal();
+      this.closePauseDialog();
       this.resetMatchState();
     }
     this.syncRoomAutoRefresh();
+  }
+
+  openPauseDialog(audioRef = null, { isOnline = false } = {}) {
+    const dlg = this.el.pauseDialog;
+    if (!dlg) return;
+    if (audioRef) this.syncAudioControls(audioRef);
+    if (this.el.pauseDialogTitle) {
+      this.el.pauseDialogTitle.textContent = isOnline ? '⚙️ CÀI ĐẶT NHANH (ONLINE)' : '⏸ TẠM DỪNG TRẬN ĐẤU';
+    }
+    if (this.el.pauseOnlineNote) this.el.pauseOnlineNote.hidden = !isOnline;
+    if (this.el.btnPauseRematch) this.el.btnPauseRematch.hidden = isOnline;
+    if (!dlg.open) {
+      dlg.returnValue = '';
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+      else dlg.setAttribute('open', '');
+    }
+  }
+
+  closePauseDialog() {
+    const dlg = this.el.pauseDialog;
+    if (!dlg) return;
+    if (dlg.open && typeof dlg.close === 'function') {
+      dlg.returnValue = 'programmatic';
+      dlg.close('programmatic');
+    } else {
+      dlg.removeAttribute('open');
+    }
+  }
+
+  syncAudioControls(audioRef) {
+    if (!audioRef) return;
+    const bgmPct = Math.round(Math.max(0, Math.min(1, Number(audioRef.bgmVolume) || 0)) * 100);
+    const sfxPct = Math.round(Math.max(0, Math.min(1, Number(audioRef.sfxVolume) || 0)) * 100);
+    if (this.el.pauseBgmRange) this.el.pauseBgmRange.value = String(bgmPct);
+    if (this.el.pauseBgmVal) this.el.pauseBgmVal.textContent = `${bgmPct}%`;
+    if (this.el.pauseSfxRange) this.el.pauseSfxRange.value = String(sfxPct);
+    if (this.el.pauseSfxVal) this.el.pauseSfxVal.textContent = `${sfxPct}%`;
+    if (this.el.btnPauseMute) {
+      this.el.btnPauseMute.textContent = audioRef.muted ? '🔇 Âm thanh: ĐÃ TẮT' : '🔊 Âm thanh: ĐANG BẬT';
+    }
+  }
+
+  closeEndModal() {
+    const dlg = this.el.endModal;
+    if (!dlg) return;
+    if (dlg.open && typeof dlg.close === 'function') {
+      dlg.close();
+    } else {
+      dlg.removeAttribute('open');
+    }
+    dlg.hidden = true;
   }
 
   showBanner(text, duration = 1.6, opts = null) {
@@ -2416,13 +2585,25 @@ export class BoomHUD {
   }
 
   updateMuteLabel(muted) {
-    if (!this.el.btnToggleMute) return;
-    this.el.btnToggleMute.classList.toggle('is-muted', Boolean(muted));
-    this.el.btnToggleMute.innerHTML = muted
-      ? '<svg class="util-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3z"/><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M16 9l5 6M21 9l-5 6"/></svg>'
-      : '<svg class="util-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.8a8.8 8.8 0 0 1 0 12.4"/></svg>';
-    this.el.btnToggleMute.title = muted ? 'Âm thanh: ĐÃ TẮT [M]' : 'Âm thanh: ĐANG BẬT [M]';
-    this.el.btnToggleMute.setAttribute('aria-label', muted ? 'Âm thanh đang tắt' : 'Âm thanh đang bật');
+    const isMuted = Boolean(muted);
+    if (this.el.btnToggleMute) {
+      this.el.btnToggleMute.classList.toggle('is-muted', isMuted);
+      this.el.btnToggleMute.innerHTML = isMuted
+        ? '<svg class="util-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3z"/><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M16 9l5 6M21 9l-5 6"/></svg>'
+        : '<svg class="util-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.8a8.8 8.8 0 0 1 0 12.4"/></svg>';
+      this.el.btnToggleMute.title = isMuted ? 'Âm thanh: ĐÃ TẮT [M]' : 'Âm thanh: ĐANG BẬT [M]';
+      this.el.btnToggleMute.setAttribute('aria-label', isMuted ? 'Âm thanh đang tắt' : 'Âm thanh đang bật');
+    }
+    if (this.el.btnLobbyMute) {
+      this.el.btnLobbyMute.textContent = isMuted ? '🔇' : '🔊';
+      this.el.btnLobbyMute.classList.toggle('is-muted', isMuted);
+      this.el.btnLobbyMute.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+      this.el.btnLobbyMute.title = isMuted ? 'Âm thanh: ĐÃ TẮT [M]' : 'Âm thanh: ĐANG BẬT [M]';
+      this.el.btnLobbyMute.setAttribute('aria-label', isMuted ? 'Bật âm thanh (hiện đang tắt)' : 'Tắt âm thanh (hiện đang bật)');
+    }
+    if (this.el.btnPauseMute) {
+      this.el.btnPauseMute.textContent = isMuted ? '🔇 Âm thanh: ĐÃ TẮT' : '🔊 Âm thanh: ĐANG BẬT';
+    }
   }
 
   updateBossBar(boss) {
@@ -2560,6 +2741,7 @@ export class BoomHUD {
     if (this.el.hudAdventurePanel) this.el.hudAdventurePanel.hidden = !isAdventureHud;
     if (this.el.hudRoster) this.el.hudRoster.hidden = isRoyaleHud || isAdventureHud;
     if (this.el.hudRoyalePanel) this.el.hudRoyalePanel.hidden = !isRoyaleHud;
+    const isMegaNonRoyale = Boolean(snap.isMega && !isRoyaleHud);
     if (this.el.cornerMinimap) this.el.cornerMinimap.hidden = !Boolean(snap.isMega);
 
     const me = players.find((p) => p.id === myId) || players[0];
@@ -2571,6 +2753,7 @@ export class BoomHUD {
 
     if (this.el.gameView) {
       this.el.gameView.classList.toggle('is-royale-mode', isRoyaleHud);
+      this.el.gameView.classList.toggle('is-mega-radar', isMegaNonRoyale);
       this.el.gameView.classList.toggle('is-spectating', canSpectate);
     }
     if (this.el.miniSpectate) {
@@ -3016,7 +3199,7 @@ export class BoomHUD {
         this.el.ultCdText.classList.toggle('ready', ultCd <= 0);
       }
       if (this.el.txtUlt) {
-        this.el.txtUlt.textContent = `[R] ${ultShort}`;
+        this.el.txtUlt.textContent = '[R] Chiêu';
       }
       if (this.el.miniUseUlt) {
         this.el.miniUseUlt.style.setProperty('--ult-color', ultColor);
@@ -3081,12 +3264,51 @@ export class BoomHUD {
         }
       }
 
-      // Quick Emote cooldown cue
+      // Quick Emote cooldown cue (cached NodeList — zero 60Hz DOM querySelectorAll!)
       const emoteCooling = meSt === 'dead' || performance.now() < this.emoteCooldownUntil;
-      document.querySelectorAll('.hud-emote-btn').forEach((b) => {
-        b.classList.toggle('cooldown', emoteCooling);
-      });
+      for (let i = 0; i < this.emoteButtons.length; i++) {
+        this.emoteButtons[i].classList.toggle('cooldown', emoteCooling);
+      }
     }
+  }
+
+  computePlayerRank(snap, myId) {
+    const players = snap?.players || [];
+    if (!players.length) return null;
+    const me = players.find((p) => p.id === myId);
+    if (me) {
+      if (snap.winnerTeam !== null && me.team === snap.winnerTeam) return 1;
+      if (Number.isInteger(me.elimRank) && me.elimRank >= 2) return me.elimRank;
+      // Royale draw (timeout with multiple alive OR final-2 mutual-KO with elimRank < 2): match server.cjs Math.max(2, aliveCount + 1)!
+      if (snap.mode === 'royale' && snap.winnerTeam === null) {
+        const aliveCount = players.filter((p) => getPlayerState(p) !== 'dead').length;
+        return Math.max(2, aliveCount + 1);
+      }
+    }
+    this.recordEliminations(players);
+    const ranked = [...players].sort((a, b) => {
+      const aWin = (snap.winnerTeam !== null && a.team === snap.winnerTeam) ? 1 : 0;
+      const bWin = (snap.winnerTeam !== null && b.team === snap.winnerTeam) ? 1 : 0;
+      if (bWin !== aWin) return bWin - aWin;
+
+      const aAlive = getPlayerState(a) !== 'dead' ? 1 : 0;
+      const bAlive = getPlayerState(b) !== 'dead' ? 1 : 0;
+      if (bAlive !== aAlive) return bAlive - aAlive;
+
+      const aDeath = this.deathOrder.get(a.id) ?? (aAlive ? Infinity : 0);
+      const bDeath = this.deathOrder.get(b.id) ?? (bAlive ? Infinity : 0);
+      if (bDeath !== aDeath) return bDeath - aDeath;
+
+      const kd = (b.kills || 0) - (a.kills || 0);
+      if (kd !== 0) return kd;
+
+      const rd = (b.rescues || 0) - (a.rescues || 0);
+      if (rd !== 0) return rd;
+
+      return (a.slot || 0) - (b.slot || 0);
+    });
+    const idx = ranked.findIndex((p) => p.id === myId);
+    return idx >= 0 ? idx + 1 : ranked.length;
   }
 
   showEndModal(snap, myId, reward = null) {
@@ -3238,7 +3460,7 @@ export class BoomHUD {
         appendPlayerRow(p, null, null);
       }
     } else {
-      // Rank all 20 wizards: winner -> alive -> survived longer (higher deathOrder) -> kills -> rescues -> slot
+      // Rank all 20 wizards: winner -> alive -> authoritative elimRank (fallback deathOrder) -> kills -> rescues -> slot
       const ranked = [...players].sort((a, b) => {
         const aWin = (snap.winnerTeam !== null && a.team === snap.winnerTeam) ? 1 : 0;
         const bWin = (snap.winnerTeam !== null && b.team === snap.winnerTeam) ? 1 : 0;
@@ -3247,6 +3469,10 @@ export class BoomHUD {
         const aAlive = getPlayerState(a) !== 'dead' ? 1 : 0;
         const bAlive = getPlayerState(b) !== 'dead' ? 1 : 0;
         if (bAlive !== aAlive) return bAlive - aAlive;
+
+        const aRank = Number.isInteger(a.elimRank) && a.elimRank >= 2 ? a.elimRank : null;
+        const bRank = Number.isInteger(b.elimRank) && b.elimRank >= 2 ? b.elimRank : null;
+        if (aRank !== null && bRank !== null && aRank !== bRank) return aRank - bRank;
 
         const aDeath = this.deathOrder.get(a.id) ?? (aAlive ? Infinity : 0);
         const bDeath = this.deathOrder.get(b.id) ?? (bAlive ? Infinity : 0);
@@ -3263,7 +3489,8 @@ export class BoomHUD {
 
       const totalCount = snap.totalPlayers || ranked.length;
       const myIdx = ranked.findIndex((p) => p.id === myId);
-      const myRank = myIdx >= 0 ? myIdx + 1 : totalCount;
+      const authRank = this.computePlayerRank(snap, myId);
+      const myRank = Number.isInteger(authRank) ? authRank : (myIdx >= 0 ? myIdx + 1 : totalCount);
       const mePlayer = myIdx >= 0 ? ranked[myIdx] : null;
 
       if (this.el.endRankBanner) {
@@ -3272,9 +3499,14 @@ export class BoomHUD {
         this.el.endRankBanner.textContent = `HẠNG CHUNG CUỘC CỦA BẠN: #${myRank} / ${totalCount}${mePlayer ? ` · Hạ: ${mePlayer.kills || 0} KO` : ''}`;
       }
 
+      const aliveCount = players.filter((p) => getPlayerState(p) !== 'dead').length;
       const topCount = Math.min(6, ranked.length);
       for (let i = 0; i < topCount; i++) {
-        appendPlayerRow(ranked[i], i + 1, null);
+        const rp = ranked[i];
+        const rowRank = (snap.winnerTeam === null && getPlayerState(rp) !== 'dead')
+          ? Math.max(2, aliveCount + 1)
+          : (i + 1);
+        appendPlayerRow(rp, rowRank, null);
       }
 
       if (myIdx >= topCount && mePlayer) {
@@ -3288,5 +3520,12 @@ export class BoomHUD {
 
     this.syncHostControls(snap, myId);
     this.el.endModal.hidden = false;
+    if (!this.el.endModal.open && typeof this.el.endModal.showModal === 'function') {
+      try {
+        this.el.endModal.showModal();
+      } catch (_) {
+        this.el.endModal.setAttribute('open', '');
+      }
+    }
   }
 }

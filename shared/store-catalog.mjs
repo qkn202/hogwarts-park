@@ -1,6 +1,6 @@
 // HOGWARTS BOOM ONLINE — Character, Cosmetic Skin & Diagon Alley Store Catalog (Shared ESM, v16.8)
 // Pure, DOM-free module shared by client UI, Renderer & automated Node tests.
-import { CHARACTERS, CHAR_BY_ID } from './catalog.mjs?v=15.1';
+import { CHARACTERS, CHAR_BY_ID } from './catalog.mjs';
 
 // Exactly 4 starter characters free & selectable at game start: Harry, Hermione, Ron, Dobby (Gia tinh)
 export const STARTER_CHAR_IDS = Object.freeze(['harry', 'hermione', 'ron', 'dobby']);
@@ -23,30 +23,30 @@ const RAW_OFFERS = Object.freeze({
   hermione: { price: 0, rarity: 'starter', badge: 'Miễn Phí' },
   ron: { price: 0, rarity: 'starter', badge: 'Miễn Phí' },
   dobby: { price: 0, rarity: 'starter', badge: 'Miễn Phí' },
-  // 5 Rare (600 - 800 Galleons)
-  neville: { price: 600, rarity: 'rare', badge: 'Bền Bỉ' },
-  ginny: { price: 700, rarity: 'rare', badge: 'Tốc Độ' },
-  cho: { price: 750, rarity: 'rare', badge: 'Phi Tiêu ×2' },
-  cedric: { price: 800, rarity: 'rare', badge: 'Quán Quân' },
-  draco: { price: 800, rarity: 'rare', badge: 'Siêu Tốc 7' },
-  // 7 Epic (1,000 - 1,400 Galleons)
-  luna: { price: 1000, rarity: 'epic', badge: 'Kim + Tiêu' },
-  fred: { price: 1100, rarity: 'epic', badge: '9 Bóng' },
-  george: { price: 1100, rarity: 'epic', badge: 'Đá Bom' },
-  hagrid: { price: 1200, rarity: 'epic', badge: 'Tia Cực Đại 9' },
-  tonks: { price: 1250, rarity: 'epic', badge: 'Thần Sáng' },
-  newt: { price: 1300, rarity: 'epic', badge: 'Độn Thổ' },
-  sirius: { price: 1400, rarity: 'epic', badge: 'Xung Kích' },
-  // 4 Legendary (1,800 - 2,500 Galleons)
-  mcgonagall: { price: 1800, rarity: 'legendary', badge: 'Giáo Sư' },
-  snape: { price: 2000, rarity: 'legendary', badge: 'Độc Dược' },
-  bellatrix: { price: 2200, rarity: 'legendary', badge: 'Hỏa Lực 3' },
-  dumbledore: { price: 2500, rarity: 'legendary', badge: 'Đũa Cơm Nguội' }
+  // 5 Rare (250,000 - 350,000 Galleons)
+  neville: { price: 250000, rarity: 'rare', badge: 'Bền Bỉ' },
+  ginny: { price: 280000, rarity: 'rare', badge: 'Tốc Độ' },
+  cho: { price: 300000, rarity: 'rare', badge: 'Phi Tiêu ×2' },
+  cedric: { price: 320000, rarity: 'rare', badge: 'Quán Quân' },
+  draco: { price: 350000, rarity: 'rare', badge: 'Siêu Tốc 7' },
+  // 7 Epic (420,000 - 600,000 Galleons)
+  luna: { price: 420000, rarity: 'epic', badge: 'Kim + Tiêu' },
+  fred: { price: 450000, rarity: 'epic', badge: '9 Bóng' },
+  george: { price: 450000, rarity: 'epic', badge: 'Đá Bom' },
+  hagrid: { price: 500000, rarity: 'epic', badge: 'Tia Cực Đại 9' },
+  tonks: { price: 520000, rarity: 'epic', badge: 'Thần Sáng' },
+  newt: { price: 550000, rarity: 'epic', badge: 'Độn Thổ' },
+  sirius: { price: 600000, rarity: 'epic', badge: 'Xung Kích' },
+  // 4 Legendary (750,000 - 1,000,000 Galleons)
+  mcgonagall: { price: 750000, rarity: 'legendary', badge: 'Giáo Sư' },
+  snape: { price: 820000, rarity: 'legendary', badge: 'Độc Dược' },
+  bellatrix: { price: 900000, rarity: 'legendary', badge: 'Hỏa Lực 3' },
+  dumbledore: { price: 1000000, rarity: 'legendary', badge: 'Đũa Cơm Nguội' }
 });
 
 export const STORE_CHARACTER_OFFERS = Object.freeze(
   CHARACTERS.map((c) => {
-    const meta = RAW_OFFERS[c.id] || { price: 1000, rarity: 'epic', badge: 'Phù Thủy' };
+    const meta = RAW_OFFERS[c.id] || { price: 250000, rarity: 'epic', badge: 'Phù Thủy' };
     const isStarter = STARTER_CHAR_SET.has(c.id);
     return Object.freeze({
       charId: c.id,
@@ -62,32 +62,32 @@ const offerMap = Object.create(null);
 for (const offer of STORE_CHARACTER_OFFERS) offerMap[offer.charId] = offer;
 export const STORE_OFFER_BY_ID = Object.freeze(offerMap);
 
-// Gringotts Vault Galleon Top-Up Packs (Simulated Store Checkout)
+// Gringotts Vault Galleon Top-Up Packs (Simulated Store Checkout — 250k to 5M Galleons)
 export const GALLEON_PACKS = Object.freeze([
   Object.freeze({
     id: 'pouch_500',
     name: 'Túi Galleon Hẻm Xéo',
-    galleons: 500,
+    galleons: 250000,
     bonusLabel: '',
     displayPrice: '20.000₫',
     emoji: '💰',
     accent: '#38bdf8',
-    desc: 'Khởi động nhanh — đủ sức rước ngay phù thủy Hiếm đầu tiên!'
+    desc: 'Khởi động nhanh — đủ sức rước ngay phù thủy Hiếm hoặc Skin đầu tiên!'
   }),
   Object.freeze({
     id: 'chest_1500',
     name: 'Rương Vàng Gringotts',
-    galleons: 1500,
+    galleons: 750000,
     bonusLabel: 'Phổ Biến',
     displayPrice: '49.000₫',
     emoji: '🪙',
     accent: '#a855f7',
-    desc: 'Mở khóa tức thì các phù thủy Sử Thi như Luna, Hagrid, Sirius!'
+    desc: 'Mở khóa tức thì các phù thủy Sử Thi như Luna, Hagrid, Sirius hoặc Snitch Vàng!'
   }),
   Object.freeze({
     id: 'vault_3500',
     name: 'Hầm Kho Báu Phù Thủy',
-    galleons: 3500,
+    galleons: 1800000,
     bonusLabel: '+40% Giá Trị',
     displayPrice: '99.000₫',
     emoji: '👑',
@@ -97,12 +97,12 @@ export const GALLEON_PACKS = Object.freeze([
   Object.freeze({
     id: 'hogwarts_12000',
     name: 'Gia Sản Đại Sảnh Hogwarts',
-    galleons: 12000,
+    galleons: 5000000,
     bonusLabel: 'Siêu Ưu Đãi',
     displayPrice: '199.000₫',
     emoji: '🏰',
     accent: '#22c55e',
-    desc: 'Bùng nổ Galleon — thoải mái sưu tầm hàng loạt phù thủy Huyền Thoại!'
+    desc: 'Bùng nổ 5.000.000 Galleon — thoải mái sưu tầm hàng loạt phù thủy Huyền Thoại!'
   })
 ]);
 
@@ -135,7 +135,7 @@ export const BALLOON_SKINS = Object.freeze([
     id: 'basilisk',
     name: 'Bóng Độc Tử Xà',
     rarity: 'rare',
-    price: 450,
+    price: 220000,
     isStarter: false,
     emoji: '🐍',
     badge: 'Lục Bảo',
@@ -154,7 +154,7 @@ export const BALLOON_SKINS = Object.freeze([
     id: 'crystal',
     name: 'Bóng Pha Lê Băng Giá',
     rarity: 'rare',
-    price: 550,
+    price: 260000,
     isStarter: false,
     emoji: '❄️',
     badge: 'Hogsmeade',
@@ -173,7 +173,7 @@ export const BALLOON_SKINS = Object.freeze([
     id: 'sakura',
     name: 'Bóng Hoa Anh Đào',
     rarity: 'epic',
-    price: 750,
+    price: 340000,
     isStarter: false,
     emoji: '🌸',
     badge: 'Mùa Xuân',
@@ -192,7 +192,7 @@ export const BALLOON_SKINS = Object.freeze([
     id: 'dementor',
     name: 'Bóng Hắc Ám Giám Ngục',
     rarity: 'epic',
-    price: 900,
+    price: 400000,
     isStarter: false,
     emoji: '🔮',
     badge: 'Tử Quang',
@@ -211,7 +211,7 @@ export const BALLOON_SKINS = Object.freeze([
     id: 'phoenix',
     name: 'Bóng Lửa Phượng Hoàng',
     rarity: 'legendary',
-    price: 1300,
+    price: 520000,
     isStarter: false,
     emoji: '🔥',
     badge: 'Fawkes',
@@ -230,7 +230,7 @@ export const BALLOON_SKINS = Object.freeze([
     id: 'snitch',
     name: 'Bóng Trái Snitch Vàng',
     rarity: 'legendary',
-    price: 1600,
+    price: 650000,
     isStarter: false,
     emoji: '🏆',
     badge: 'Hoàng Gia',
@@ -272,7 +272,7 @@ export const TRAIL_SKINS = Object.freeze([
     id: 'stardust',
     name: 'Bụi Sao Thiên Văn',
     rarity: 'rare',
-    price: 350,
+    price: 200000,
     isStarter: false,
     emoji: '🌟',
     badge: 'Tháp Sao',
@@ -287,7 +287,7 @@ export const TRAIL_SKINS = Object.freeze([
     id: 'frost',
     name: 'Dấu Chân Băng Tuyết',
     rarity: 'rare',
-    price: 450,
+    price: 240000,
     isStarter: false,
     emoji: '❄️',
     badge: 'Mùa Đông',
@@ -302,7 +302,7 @@ export const TRAIL_SKINS = Object.freeze([
     id: 'emerald_mist',
     name: 'Sương Xanh Slytherin',
     rarity: 'epic',
-    price: 650,
+    price: 320000,
     isStarter: false,
     emoji: '💚',
     badge: 'Hầm Độc',
@@ -317,7 +317,7 @@ export const TRAIL_SKINS = Object.freeze([
     id: 'phoenix_feathers',
     name: 'Lông Vũ Phượng Hoàng',
     rarity: 'epic',
-    price: 850,
+    price: 400000,
     isStarter: false,
     emoji: '🪶',
     badge: 'Hỏa Diệm',
@@ -332,7 +332,7 @@ export const TRAIL_SKINS = Object.freeze([
     id: 'galleon_shower',
     name: 'Mưa Vàng Gringotts',
     rarity: 'legendary',
-    price: 1200,
+    price: 500000,
     isStarter: false,
     emoji: '🪙',
     badge: 'Quý Tộc',
@@ -408,7 +408,7 @@ export function normalizeStoreState(raw) {
   const selectedTrailId = trailSet.has(rawTrail) ? rawTrail : DEFAULT_TRAIL_ID;
 
   const galleons = Number.isFinite(Number(raw.galleons))
-    ? Math.max(0, Math.min(9999999, Math.trunc(Number(raw.galleons))))
+    ? Math.max(0, Math.min(999999999, Math.trunc(Number(raw.galleons))))
     : STARTING_GALLEONS;
 
   const rawSelected = typeof raw.selectedCharId === 'string' ? raw.selectedCharId : STARTER_CHAR_IDS[0];
@@ -429,14 +429,14 @@ export function normalizeStoreState(raw) {
 }
 
 export function isBalloonUnlocked(storeState, skinId) {
-  if (!skinId || !Object.hasOwn(BALLOON_SKIN_BY_ID, skinId)) return false;
+  if (typeof skinId !== 'string' || !skinId || !Object.hasOwn(BALLOON_SKIN_BY_ID, skinId)) return false;
   if (skinId === DEFAULT_BALLOON_ID) return true;
   const list = storeState?.unlockedBalloons;
   return Array.isArray(list) && list.includes(skinId);
 }
 
 export function isTrailUnlocked(storeState, trailId) {
-  if (!trailId || !Object.hasOwn(TRAIL_SKIN_BY_ID, trailId)) return false;
+  if (typeof trailId !== 'string' || !trailId || !Object.hasOwn(TRAIL_SKIN_BY_ID, trailId)) return false;
   if (trailId === DEFAULT_TRAIL_ID) return true;
   const list = storeState?.unlockedTrails;
   return Array.isArray(list) && list.includes(trailId);
@@ -454,7 +454,8 @@ export function resolveEquippedTrailId(storeState, candidateId) {
 
 export function purchaseBalloonSkin(storeState, skinId) {
   const state = normalizeStoreState(storeState);
-  const skin = skinId ? BALLOON_SKIN_BY_ID[skinId] : null;
+  if (typeof skinId !== 'string' || !skinId) return { ok: false, reason: 'invalid_skin', state };
+  const skin = Object.hasOwn(BALLOON_SKIN_BY_ID, skinId) ? BALLOON_SKIN_BY_ID[skinId] : null;
   if (!skin) return { ok: false, reason: 'invalid_skin', state };
   if (isBalloonUnlocked(state, skinId)) {
     return { ok: false, reason: 'already_unlocked', state, skin };
@@ -480,7 +481,8 @@ export function purchaseBalloonSkin(storeState, skinId) {
 
 export function purchaseTrailSkin(storeState, trailId) {
   const state = normalizeStoreState(storeState);
-  const trail = trailId ? TRAIL_SKIN_BY_ID[trailId] : null;
+  if (typeof trailId !== 'string' || !trailId) return { ok: false, reason: 'invalid_trail', state };
+  const trail = Object.hasOwn(TRAIL_SKIN_BY_ID, trailId) ? TRAIL_SKIN_BY_ID[trailId] : null;
   if (!trail) return { ok: false, reason: 'invalid_trail', state };
   if (isTrailUnlocked(state, trailId)) {
     return { ok: false, reason: 'already_unlocked', state, trail };
@@ -505,7 +507,7 @@ export function purchaseTrailSkin(storeState, trailId) {
 }
 
 export function isCharacterUnlocked(storeState, charId) {
-  if (!charId || !Object.hasOwn(CHAR_BY_ID, charId)) return false;
+  if (typeof charId !== 'string' || !charId || !Object.hasOwn(CHAR_BY_ID, charId)) return false;
   if (STARTER_CHAR_SET.has(charId)) return true;
   const list = storeState?.unlockedChars;
   return Array.isArray(list) && list.includes(charId);
@@ -531,7 +533,7 @@ export function resolvePlayableCharId(storeState, candidateCharId) {
 
 export function purchaseCharacter(storeState, charId) {
   const state = normalizeStoreState(storeState);
-  if (!charId || !Object.hasOwn(CHAR_BY_ID, charId)) {
+  if (typeof charId !== 'string' || !charId || !Object.hasOwn(CHAR_BY_ID, charId)) {
     return { ok: false, reason: 'invalid_character', state };
   }
   const offer = STORE_OFFER_BY_ID[charId];
@@ -572,7 +574,7 @@ export function addGalleons(storeState, amount) {
   if (delta <= 0) return { ok: false, added: 0, state };
   const nextState = normalizeStoreState({
     ...state,
-    galleons: Math.min(9999999, state.galleons + delta),
+    galleons: Math.min(999999999, state.galleons + delta),
     totalEarned: state.totalEarned + delta
   });
   return { ok: true, added: delta, state: nextState };
@@ -623,17 +625,17 @@ export function computeMatchGalleonReward({
       base = 70;
       label = 'Tham chiến Đại Chiến 20P';
     }
-    bonus = safeKills * 25 + safeRescues * 20;
+    bonus = Math.min(200, safeKills * 25) + Math.min(100, safeRescues * 20);
   } else if (mode === 'boss') {
     base = didWin ? 260 : 80;
     label = didWin ? 'Hạ Gục Đại Trùm Hogwarts' : 'Săn Trùm Hogwarts';
-    bonus = Math.min(180, safeBossDmg * 15) + safeRescues * 25;
+    bonus = Math.min(180, safeBossDmg * 15) + Math.min(didWin ? 125 : 75, safeRescues * 25);
   } else {
     // ffa or team
     base = didWin ? 180 : 60;
     label = didWin ? 'Chiến Thắng Trận Đấu' : 'Thưởng Tham Chiến';
-    bonus = safeKills * 25 + safeRescues * 20;
+    bonus = Math.min(200, safeKills * 25) + Math.min(100, safeRescues * 20);
   }
 
-  return { amount: base + bonus, label };
+  return { amount: Math.min(600, base + bonus), label };
 }

@@ -38,6 +38,17 @@ function isBlockingForReachability(t) {
   return t === TILE.SOLID || t === TILE.SUDDEN || t === TILE.MAGIC_WALL || t === TILE.BUMPER;
 }
 
+function isSpecialMechanicTile(t) {
+  return (
+    t === TILE.FLOO_A ||
+    t === TILE.FLOO_B ||
+    t === TILE.CONV_R ||
+    t === TILE.CONV_L ||
+    t === TILE.CONV_U ||
+    t === TILE.CONV_D
+  );
+}
+
 function isWalkableFloor(t) {
   return (
     t === TILE.EMPTY ||
@@ -386,7 +397,7 @@ function buildProceduralMonsterRoster(stage, actId, objectiveType, isExpedition,
   return roster;
 }
 
-function paintArchitecture(grid, W, H, arch, theme, mutator, isBossStage, rng) {
+function paintArchitecture(grid, W, H, arch, theme, mutator, isBossStage, rng, softDensityOverride = null) {
   const set = (x, y, t) => {
     if (x >= 0 && x < W && y >= 0 && y < H) grid[y * W + x] = t;
   };
@@ -482,6 +493,7 @@ function paintArchitecture(grid, W, H, arch, theme, mutator, isBossStage, rng) {
     for (const [bx, by] of spots) {
       if (bx > 1 && bx < W - 2 && by > 1 && by < H - 2) {
         if (isBossStage && Math.abs(bx - midX) <= 2 && Math.abs(by - midY) <= 2) continue;
+        if (isSpecialMechanicTile(get(bx, by))) continue;
         set(bx, by, TILE.BUMPER);
       }
     }
@@ -497,8 +509,10 @@ function paintArchitecture(grid, W, H, arch, theme, mutator, isBossStage, rng) {
     }
   }
 
-  // Scatter soft destructible crates + tactical walls based on biome & mutator
-  const softDensity = isBossStage ? 0.28 : (0.40 + rng() * 0.14);
+  // Scatter soft destructible crates + tactical walls based on biome & mutator (honoring onboarding softDensity!)
+  const softDensity = Number.isFinite(softDensityOverride)
+    ? softDensityOverride
+    : (isBossStage ? 0.28 : (0.40 + rng() * 0.14));
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       if (get(x, y) !== TILE.EMPTY) continue;
@@ -573,7 +587,7 @@ function ensureReachability(grid, W, H, start, targets) {
     const tIdx = tgt.y * W + tgt.x;
     if (visited[tIdx]) continue;
 
-    // Carve an L-shaped Manhattan breach from target toward start replacing blocking walls with SOFT/EMPTY
+    // Carve an L-shaped Manhattan breach from target toward start replacing blocking walls with EMPTY
     let cx = tgt.x;
     let cy = tgt.y;
     while (cx !== start.x || cy !== start.y) {
@@ -584,6 +598,49 @@ function ensureReachability(grid, W, H, start, targets) {
       if (cx !== start.x) cx += cx < start.x ? 1 : -1;
       else if (cy !== start.y) cy += cy < start.y ? 1 : -1;
     }
+    visited = computeVisited();
+  }
+
+  // Eliminate ANY sealed non-blocking pockets (e.g., 1x1 crystal_maze cells enclosed by MAGIC_WALL/SOLID)
+  // so Apparate [R] or Survival wave spawns can NEVER get caged!
+  for (let pass = 0; pass < 4; pass++) {
+    let breached = false;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const idx = y * W + x;
+        if (visited[idx] || isBlockingForReachability(grid[idx])) continue;
+        // Prefer breaking an adjacent MAGIC_WALL that borders a visited cell, else carve toward start
+        let opened = false;
+        for (let i = 0; i < 4; i++) {
+          const mx = x + DIRS_4[i][0];
+          const my = y + DIRS_4[i][1];
+          if (mx < 0 || mx >= W || my < 0 || my >= H) continue;
+          const mIdx = my * W + mx;
+          if (grid[mIdx] === TILE.MAGIC_WALL) {
+            grid[mIdx] = TILE.EMPTY;
+            opened = true;
+            breached = true;
+            break;
+          }
+        }
+        if (!opened) {
+          let cx = x;
+          let cy = y;
+          while (cx !== start.x || cy !== start.y) {
+            const cIdx = cy * W + cx;
+            if (visited[cIdx]) break;
+            if (isBlockingForReachability(grid[cIdx])) {
+              grid[cIdx] = TILE.EMPTY;
+              breached = true;
+              break;
+            }
+            if (cx !== start.x) cx += cx < start.x ? 1 : -1;
+            else if (cy !== start.y) cy += cy < start.y ? 1 : -1;
+          }
+        }
+      }
+    }
+    if (!breached) break;
     visited = computeVisited();
   }
 }
@@ -606,7 +663,7 @@ export function getAdventureStage(stageNum) {
   }
 
   const grid = new Uint8Array(W * H);
-  paintArchitecture(grid, W, H, arch, theme, mutator, isBossStage, rng);
+  paintArchitecture(grid, W, H, arch, theme, mutator, isBossStage, rng, ob?.softDensity ?? null);
 
   const set = (x, y, t) => {
     if (x >= 0 && x < W && y >= 0 && y < H) grid[y * W + x] = t;
@@ -654,6 +711,8 @@ export function getAdventureStage(stageNum) {
         if (dist < minDist) continue;
         if (avoidBossCenter && Math.abs(x - midX) <= 2 && Math.abs(y - midY) <= 2) continue;
         const t = get(x, y);
+        // Never overwrite Floo fireplace pairs or Conveyor belt loops when placing relics/totems/monsters!
+        if (isSpecialMechanicTile(t)) continue;
         if (preferSoft) {
           if (t === TILE.SOFT || t === TILE.SOFT_ALT || t === TILE.EMPTY) {
             candidates.push({ x, y, priority: (t === TILE.SOFT || t === TILE.SOFT_ALT) ? 0 : 1 });
@@ -747,7 +806,7 @@ export function getAdventureStage(stageNum) {
       for (const [dx, dy] of DIRS_4) {
         const nx = spot.x + dx;
         const ny = spot.y + dy;
-        if (nx >= 0 && nx < W && ny >= 0 && ny < H && !isBlockingForReachability(get(nx, ny))) {
+        if (nx >= 0 && nx < W && ny >= 0 && ny < H && !isBlockingForReachability(get(nx, ny)) && !isSpecialMechanicTile(get(nx, ny))) {
           set(nx, ny, TILE.EMPTY);
           break;
         }

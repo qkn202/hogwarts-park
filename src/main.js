@@ -1,24 +1,25 @@
-// HOGWARTS BOOM ONLINE — Main Loop, Daily Quests, Cosmetics, 4-Starter Store, PC-Feel Mobile Steering, 8-Theme Audio, WS/SSE & PWA (v16.8)
-import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID, TILE } from '../shared/catalog.mjs?v=15.1';
-import { MAPS } from '../shared/maps.mjs?v=15.1';
-import * as Engine from '../shared/boom-engine.mjs?v=16.8';
+// HOGWARTS BOOM ONLINE — Main Loop, Pause, Daily Quests, Cosmetics, 4-Starter Store, PC-Feel Mobile Steering, 8-Theme Audio, WS/SSE & PWA (v17.4)
+import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID, TILE } from '../shared/catalog.mjs';
+import { MAPS } from '../shared/maps.mjs';
+import * as Engine from '../shared/boom-engine.mjs';
 import {
   createDynamicSwipeController,
   resolveBufferedTurn,
   dirToFlags
-} from '../shared/mobile-steer.mjs?v=16.5';
-import * as BoomSprites from './boom-sprites.js?v=16.2';
-import { BoomRenderer } from './boom-renderer.js?v=16.8';
-import { BoomAudio } from './audio.js?v=16.1';
-import { BoomNetClient } from './net.js?v=15.1';
-import { BoomHUD } from './hud.js?v=16.8';
+} from '../shared/mobile-steer.mjs';
+import { BoomRenderer } from './boom-renderer.js';
+import { BoomAudio } from './audio.js';
+import { BoomNetClient } from './net.js';
+import { BoomHUD } from './hud.js';
 import {
   getSafeSelectedCharId,
   getEquippedCosmetics,
+  getStoreToken,
+  waitForStoreSync,
   grantMatchGalleonReward
-} from './store-manager.js?v=16.8';
-import { recordMatchQuestStats } from './quest-manager.js?v=16.8';
-import { ADVENTURE_TOTAL_STAGES } from '../shared/adventure-data.mjs?v=15.1';
+} from './store-manager.js';
+import { recordMatchQuestStats } from './quest-manager.js';
+import { ADVENTURE_TOTAL_STAGES } from '../shared/adventure-data.mjs';
 import {
   loadAdventureProgress,
   startNewAdventureRun,
@@ -26,7 +27,11 @@ import {
   advanceRunAfterClear,
   restoreRunLivesForRetry,
   rollBuffChoices
-} from './adventure-store.js?v=15.1';
+} from './adventure-store.js';
+import {
+  preloadBootAssets,
+  ensureMatchAssets
+} from './asset-loader.js';
 
 const AUDIO_THEME_MAP = Object.freeze({
   village: 'village',
@@ -59,8 +64,31 @@ const renderer = new BoomRenderer(canvas);
 const audio = new BoomAudio();
 const net = new BoomNetClient();
 
+const FTUE_STORAGE_KEY = 'hogwarts_boom_ftue_v1';
+function loadFtueFlags() {
+  try {
+    const raw = window.localStorage?.getItem(FTUE_STORAGE_KEY);
+    if (!raw) return { mobileHintDismissed: false, desktopHintDismissed: false };
+    const parsed = JSON.parse(raw);
+    return {
+      mobileHintDismissed: Boolean(parsed?.mobileHintDismissed),
+      desktopHintDismissed: Boolean(parsed?.desktopHintDismissed)
+    };
+  } catch (_) {
+    return { mobileHintDismissed: false, desktopHintDismissed: false };
+  }
+}
+function saveFtueFlags(flags) {
+  try {
+    window.localStorage?.setItem(FTUE_STORAGE_KEY, JSON.stringify(flags));
+  } catch (_) {}
+}
+const ftueFlags = loadFtueFlags();
+
 const state = {
   isOnline: false,
+  paused: false,
+  rafId: 0,
   localRoom: null,
   onlineSnap: null,
   lastSnap: null,
@@ -76,6 +104,8 @@ const state = {
   rematchPending: false,
   mobileZoomMode: 'zoom',
   isMobileLayout: false,
+  canvasCssW: 0,
+  canvasCssH: 0,
   pendingTrigger: {
     bombUntil: 0,
     needleUntil: 0,
@@ -103,8 +133,90 @@ function syncRendererCosmetics() {
   renderer.setPlayerCosmetics?.(getEquippedCosmetics());
 }
 syncRendererCosmetics();
-window.addEventListener('pageshow', () => syncRendererCosmetics());
-window.addEventListener('storage', () => syncRendererCosmetics());
+
+function canPauseCurrentMatch() {
+  return Boolean(
+    !state.isOnline &&
+    state.localRoom &&
+    (state.localRoom.status === 'playing' || state.localRoom.status === 'countdown') &&
+    hud?.el?.gameView &&
+    !hud.el.gameView.hidden
+  );
+}
+
+function requestMatchAssetsForSnap(snap, map) {
+  const charIds = Array.from(new Set((snap?.players || []).map((p) => p.charId).filter(Boolean)));
+  const bossId = snap?.boss?.bossId || snap?.bossId || null;
+  const mapTheme = map?.theme || 'village';
+  ensureMatchAssets({ charIds, mapTheme, bossId })
+    .then((changed) => {
+      if (changed) {
+        renderer.floorCache?.clear?.();
+        renderer.skinnedBombCache?.clear?.();
+        hud.refreshAssets();
+      }
+    })
+    .catch(() => {});
+}
+
+function startGameLoop() {
+  if (state.rafId) return;
+  lastTime = performance.now();
+  state.rafId = requestAnimationFrame(loop);
+}
+
+function stopGameLoop() {
+  if (!state.rafId) return;
+  cancelAnimationFrame(state.rafId);
+  state.rafId = 0;
+}
+
+function setPaused(paused, { showDialog = true } = {}) {
+  const wantPause = Boolean(paused);
+  if (wantPause) {
+    if (!canPauseCurrentMatch()) {
+      if (showDialog && state.isOnline && !hud.el.gameView.hidden) {
+        clearAllInputs();
+        net.sendInput(buildInput(performance.now()));
+        hud.openPauseDialog?.(audio, { isOnline: true });
+      }
+      return;
+    }
+    state.paused = true;
+    clearAllInputs();
+    audio.setMusicPlaying(false);
+    syncSuddenDeathAudio(null);
+    stopGameLoop();
+    if (showDialog) hud.openPauseDialog?.(audio, { isOnline: false });
+    return;
+  }
+  state.paused = false;
+  hud.closePauseDialog?.();
+  lastTime = performance.now();
+  state.accumulator = 0;
+  if (
+    !state.isOnline &&
+    state.localRoom &&
+    (state.localRoom.status === 'playing' || state.localRoom.status === 'countdown') &&
+    !hud.el.gameView.hidden
+  ) {
+    audio.setMusicPlaying(true);
+    startGameLoop();
+  }
+}
+
+function computeRoyaleRank(snap, myId) {
+  if (typeof hud.computePlayerRank === 'function') {
+    return hud.computePlayerRank(snap, myId);
+  }
+  const players = snap?.players || [];
+  if (!players.length) return null;
+  const me = players.find((p) => p.id === myId);
+  if (!me) return null;
+  if (snap.winnerTeam !== null && snap.winnerTeam === me.team) return 1;
+  const aliveCount = players.filter((p) => (p.status || p.state) !== 'dead').length;
+  return Math.max(2, aliveCount + 1);
+}
 
 const keys = new Set();
 const touch = {
@@ -245,14 +357,16 @@ function renderVisibleMinimaps(snap, now) {
   if (typeof renderer.renderMinimap !== 'function') return;
   if (state.lastMinimapAt > 0 && now - state.lastMinimapAt < 50) return;
 
+  // Avoid forced synchronous layout reads (`offsetWidth`) inside 60Hz loop by using tracked HUD visibility flags!
   let drew = false;
   const hudMini = hud.el.hudMinimap;
-  if (hudMini && hudMini.offsetWidth > 0 && hudMini.offsetHeight > 0) {
+  const hudMiniActive = hudMini && !hud.el.hudRoyalePanel?.hidden && (!hud.isNarrowViewport() || hud.el.sideHud?.classList.contains('drawer-open'));
+  if (hudMiniActive) {
     renderer.renderMinimap(hudMini, snap, state.myId);
     drew = true;
   }
   const cornerMini = hud.el.cornerMinimap;
-  if (cornerMini && !cornerMini.hidden && cornerMini.offsetWidth > 0 && cornerMini.offsetHeight > 0) {
+  if (cornerMini && !cornerMini.hidden && !hud.el.gameView?.hidden) {
     renderer.renderMinimap(cornerMini, snap, state.myId);
     drew = true;
   }
@@ -282,7 +396,7 @@ function processEvents(events = [], myId, map = null, snap = null) {
       state.matchTelemetry.ultsCast += 1;
     } else if ((ev.kind === 'needle_escape' || ev.kind === 'shield_block') && ev.id === myId) {
       state.matchTelemetry.rescues += 1;
-    } else if (ev.kind === 'boss_hit') {
+    } else if (ev.kind === 'boss_hit' && ev.ownerId === myId) {
       state.matchTelemetry.bossHits += 1;
     }
 
@@ -317,6 +431,8 @@ function processEvents(events = [], myId, map = null, snap = null) {
       hud.showBanner(`${ev.value}`, 0.9);
     } else if (ev.kind === 'match_go') {
       hud.showBanner('BẮT ĐẦU!', 1.15);
+    } else if (ev.kind === 'trapped' && ev.adventureNeedleHint && ev.id === myId) {
+      hud.showBanner('DÍNH BÓNG! BẤM [E] DÙNG KIM ĐỂ KHÔNG MẤT TIM!', 2.0);
     } else if (ev.kind === 'trapped' && ev.id === myId) {
       hud.showBanner('DÍNH BÓNG NƯỚC! BẤM [E] HOẶC ĐỢI CỨU!', 2.2);
     } else if (ev.kind === 'rescue') {
@@ -364,8 +480,6 @@ function processEvents(events = [], myId, map = null, snap = null) {
       hud.showBanner(`🛡️ ĐỢT QUÁI ${ev.wave} / ${ev.total} XUẤT HIỆN!`, 1.8);
     } else if (ev.kind === 'adventure_hurt' && (ev.lives || 0) > 0) {
       hud.showBanner(`💔 MẤT 1 TIM! CÒN ${ev.lives} TIM`, 1.4);
-    } else if (ev.kind === 'trapped' && ev.adventureNeedleHint && ev.id === myId) {
-      hud.showBanner('DÍNH BÓNG! BẤM [E] DÙNG KIM ĐỂ KHÔNG MẤT TIM!', 2.0);
     }
   }
 
@@ -377,13 +491,22 @@ function processEvents(events = [], myId, map = null, snap = null) {
 const hud = new BoomHUD(renderer.atlas, {
   onStorePurchase: () => {
     audio.unlock();
-    audio.playEvent('powerup');
+    audio.playEvent('pickup');
     audio.vibrate(14);
   },
   onSelectChar: (charId, name, team) => {
     audio.unlock();
     const safeCharId = getSafeSelectedCharId(charId);
-    if (state.isOnline && net.session) net.selectChar(safeCharId, name, team).catch(() => {});
+    const cos = getEquippedCosmetics();
+    if (state.isOnline && net.session) {
+      net.selectChar(safeCharId, name, team, {
+        balloonId: cos.balloonId,
+        trailId: cos.trailId,
+        storeToken: getStoreToken()
+      }).catch((err) => {
+        if (err?.message) hud.setOnlineMessage(err.message, true);
+      });
+    }
   },
   onSelectMap: (mapIndex, extraSettings = null) => {
     if (state.isOnline && net.session) {
@@ -409,10 +532,13 @@ const hud = new BoomHUD(renderer.atlas, {
     hud.updateNetStatus(null);
     hud.closeAdventureDialogs();
     state.isOnline = false;
+    state.paused = false;
+    hud.closePauseDialog?.();
     state.onlineSnap = null;
     state.myId = 'player_1';
     resetSpectate();
     renderer.resetInterpolation?.();
+    renderer.resetMatchFX?.();
     syncSuddenDeathAudio(null);
 
     let prog = loadAdventureProgress();
@@ -426,6 +552,7 @@ const hud = new BoomHUD(renderer.atlas, {
       }
     }
 
+    const cos = getEquippedCosmetics();
     const room = Engine.createBoomRoom({
       mode: 'adventure',
       adventureStage: stage,
@@ -433,7 +560,13 @@ const hud = new BoomHUD(renderer.atlas, {
       online: false,
       seed: ((stage * 2654435761) ^ 0x517cc1b7) >>> 0
     });
-    Engine.addLobbyPlayer(room, { id: state.myId, name, charId: safeCharId });
+    Engine.addLobbyPlayer(room, {
+      id: state.myId,
+      name,
+      charId: safeCharId,
+      balloonId: cos.balloonId,
+      trailId: cos.trailId
+    });
     Engine.startMatch(room, { mode: 'adventure', adventureStage: stage, adventureRun: activeRun });
     state.localRoom = room;
     state.lastStatus = room.status;
@@ -442,11 +575,14 @@ const hud = new BoomHUD(renderer.atlas, {
     const map = MAPS[room.mapIndex] || MAPS[0];
     clearTouchNavigation();
     hud.setScreen('game');
-    maybeShowTouchHint();
+    syncMobileViewport();
+    maybeShowMatchHints();
     audio.setTheme(resolveAudioTheme(map.theme));
     audio.setMusicPlaying(true);
     const snap = Engine.getSnapshot(room, true);
     state.lastSnap = snap;
+    requestMatchAssetsForSnap(snap, map);
+    startGameLoop();
     processEvents(snap.events, state.myId, map, snap);
     hud.showBanner(`🗺️ TẦNG #${stage}: ${room.adventure?.title || ''}`, 2.1);
   },
@@ -461,10 +597,14 @@ const hud = new BoomHUD(renderer.atlas, {
     hud.adventureStage = nextStage;
 
     audio.unlock();
+    state.paused = false;
+    hud.closePauseDialog?.();
     resetSpectate();
     clearTouchNavigation?.();
     renderer.resetInterpolation?.();
+    renderer.resetMatchFX?.();
     syncSuddenDeathAudio(null);
+    const cos = getEquippedCosmetics();
     const room = Engine.createBoomRoom({
       mode: 'adventure',
       adventureStage: nextStage,
@@ -472,7 +612,13 @@ const hud = new BoomHUD(renderer.atlas, {
       online: false,
       seed: ((nextStage * 2654435761) ^ 0x517cc1b7) >>> 0
     });
-    Engine.addLobbyPlayer(room, { id: state.myId, name: livePlayer.name, charId: livePlayer.charId });
+    Engine.addLobbyPlayer(room, {
+      id: state.myId,
+      name: livePlayer.name,
+      charId: livePlayer.charId,
+      balloonId: cos.balloonId,
+      trailId: cos.trailId
+    });
     Engine.startMatch(room, { mode: 'adventure', adventureStage: nextStage, adventureRun: run });
     state.localRoom = room;
     state.lastStatus = room.status;
@@ -484,6 +630,8 @@ const hud = new BoomHUD(renderer.atlas, {
     audio.setMusicPlaying(true);
     const snap = Engine.getSnapshot(room, true);
     state.lastSnap = snap;
+    requestMatchAssetsForSnap(snap, map);
+    startGameLoop();
     processEvents(snap.events, state.myId, map, snap);
     hud.showBanner(`🗺️ TẦNG #${nextStage}: ${room.adventure?.title || ''}`, 2.1);
   },
@@ -494,22 +642,34 @@ const hud = new BoomHUD(renderer.atlas, {
     const prog = restoreRunLivesForRetry(curStage);
     const run = prog.activeRun;
     audio.unlock();
+    state.paused = false;
+    hud.closePauseDialog?.();
     resetSpectate();
     clearTouchNavigation?.();
     renderer.resetInterpolation?.();
+    renderer.resetMatchFX?.();
     syncSuddenDeathAudio(null);
+    const cos = getEquippedCosmetics();
     state.localRoom.lobbyPlayers = state.localRoom.lobbyPlayers.filter((p) => !p.isBot);
+    for (const lp of state.localRoom.lobbyPlayers) {
+      if (lp.id === state.myId) {
+        lp.balloonId = cos.balloonId;
+        lp.trailId = cos.trailId;
+      }
+    }
     Engine.startMatch(state.localRoom, { mode: 'adventure', adventureStage: curStage, adventureRun: run });
     state.lastStatus = state.localRoom.status;
     resetMatchTelemetry();
     syncRendererCosmetics();
     hud.resetMatchState();
-    hud.el.endModal.hidden = true;
+    hud.closeEndModal?.();
     const map = MAPS[state.localRoom.mapIndex] || MAPS[0];
     audio.setTheme(resolveAudioTheme(map.theme));
     audio.setMusicPlaying(true);
     const snap = Engine.getSnapshot(state.localRoom, true);
     state.lastSnap = snap;
+    requestMatchAssetsForSnap(snap, map);
+    startGameLoop();
     processEvents(snap.events, state.myId, map, snap);
     if (livePlayer) hud.showBanner(`↻ THỬ LẠI TẦNG #${curStage}!`, 1.6);
   },
@@ -519,14 +679,24 @@ const hud = new BoomHUD(renderer.atlas, {
     net.leaveRoom();
     hud.updateNetStatus(null);
     state.isOnline = false;
+    state.paused = false;
+    hud.closePauseDialog?.();
     state.onlineSnap = null;
     state.myId = 'player_1';
     resetSpectate();
     renderer.resetInterpolation?.();
+    renderer.resetMatchFX?.();
     syncSuddenDeathAudio(null);
 
+    const cos = getEquippedCosmetics();
     const room = Engine.createBoomRoom({ mode, mapIndex, bossId, online: false, seed: (Date.now() & 0xffffff) });
-    Engine.addLobbyPlayer(room, { id: state.myId, name, charId: safeCharId });
+    Engine.addLobbyPlayer(room, {
+      id: state.myId,
+      name,
+      charId: safeCharId,
+      balloonId: cos.balloonId,
+      trailId: cos.trailId
+    });
     Engine.startMatch(room, { mode, mapIndex, bossId });
     state.localRoom = room;
     state.lastStatus = room.status;
@@ -535,23 +705,28 @@ const hud = new BoomHUD(renderer.atlas, {
     const map = MAPS[room.mapIndex] || MAPS[0];
     clearTouchNavigation();
     hud.setScreen('game');
-    maybeShowTouchHint();
+    syncMobileViewport();
+    maybeShowMatchHints();
     audio.setTheme(resolveAudioTheme(map.theme));
     audio.setMusicPlaying(true);
     const snap = Engine.getSnapshot(room, true);
     state.lastSnap = snap;
+    requestMatchAssetsForSnap(snap, map);
+    startGameLoop();
     processEvents(snap.events, state.myId, map, snap);
   },
   onRefreshRooms: async (opts = {}) => {
     const silent = Boolean(opts && opts.silent);
     const ok = await net.checkServer();
     if (!ok) {
+      hud.setStaticHostDetected?.(true);
       if (!silent) {
         hud.setOnlineMessage('Chế độ tĩnh không có máy chủ Node — chọn chơi Offline đấu AI hoặc chạy "node server.cjs" để chơi Online.', true);
       }
       hud.renderOpenRooms([]);
       return;
     }
+    hud.setStaticHostDetected?.(false);
     if (!silent) {
       hud.setOnlineMessage('Đã kết nối máy chủ Boom Online! Tạo phòng mới hoặc vào phòng đang mở.', false);
     }
@@ -563,9 +738,21 @@ const hud = new BoomHUD(renderer.atlas, {
   },
   onCreateRoom: async ({ name, charId, mode, mapIndex, bossId }) => {
     const safeCharId = getSafeSelectedCharId(charId);
+    const cos = getEquippedCosmetics();
     audio.unlock();
     try {
-      const res = await net.createRoom({ name, charId: safeCharId, mode, mapIndex, bossId, fillBots: true });
+      await waitForStoreSync(1500);
+      const res = await net.createRoom({
+        name,
+        charId: safeCharId,
+        balloonId: cos.balloonId,
+        trailId: cos.trailId,
+        storeToken: getStoreToken(),
+        mode,
+        mapIndex,
+        bossId,
+        fillBots: true
+      });
       state.isOnline = true;
       state.localRoom = null;
       state.myId = res.id;
@@ -578,9 +765,18 @@ const hud = new BoomHUD(renderer.atlas, {
   },
   onJoinRoom: async ({ code, name, charId }) => {
     const safeCharId = getSafeSelectedCharId(charId);
+    const cos = getEquippedCosmetics();
     audio.unlock();
     try {
-      const res = await net.joinRoom({ code, name, charId: safeCharId });
+      await waitForStoreSync(1500);
+      const res = await net.joinRoom({
+        code,
+        name,
+        charId: safeCharId,
+        balloonId: cos.balloonId,
+        trailId: cos.trailId,
+        storeToken: getStoreToken()
+      });
       state.isOnline = true;
       state.localRoom = null;
       state.myId = res.id;
@@ -617,8 +813,31 @@ const hud = new BoomHUD(renderer.atlas, {
   onToggleCrt: () => hud.updateCrtLabel(renderer.toggleMode()),
   onToggleMute: () => {
     audio.unlock();
-    hud.updateMuteLabel(audio.toggleMute());
+    const muted = audio.toggleMute();
+    hud.updateMuteLabel(muted);
+    hud.syncAudioControls?.(audio);
   },
+  onSetBgmVolume: (val) => {
+    audio.unlock();
+    audio.setBgmVolume(val);
+    hud.updateMuteLabel(audio.muted);
+    hud.syncAudioControls?.(audio);
+  },
+  onSetSfxVolume: (val) => {
+    audio.unlock();
+    audio.setSfxVolume(val);
+    hud.updateMuteLabel(audio.muted);
+    hud.syncAudioControls?.(audio);
+  },
+  onTogglePause: () => {
+    audio.unlock();
+    if (hud.el.pauseDialog?.open || state.paused) {
+      setPaused(false);
+    } else {
+      setPaused(true, { showDialog: true });
+    }
+  },
+  onResumePause: () => setPaused(false),
   onTriggerItem: (which) => {
     audio.unlock();
     const until = performance.now() + 90;
@@ -654,6 +873,8 @@ const hud = new BoomHUD(renderer.atlas, {
       }
       state.rematchPending = true;
       try {
+        // Flush any in-flight /api/boom/claim-match-reward BEFORE rematch resets room._matchRewards!
+        await waitForStoreSync(1500);
         const res = await net.startMatch();
         if (res && res.snapshot) net.onSnapshot(res.snapshot);
       } catch (_) {} finally {
@@ -667,29 +888,49 @@ const hud = new BoomHUD(renderer.atlas, {
       hud.cb.onAdventureRetryStage?.();
       return;
     }
+    state.paused = false;
+    hud.closePauseDialog?.();
     resetSpectate();
     clearTouchNavigation?.();
     renderer.resetInterpolation?.();
+    renderer.resetMatchFX?.();
     syncSuddenDeathAudio(null);
     const { mode, mapIndex, bossId } = state.localRoom;
+    const cos = getEquippedCosmetics();
     state.localRoom.lobbyPlayers = state.localRoom.lobbyPlayers.filter((p) => !p.isBot);
+    for (const lp of state.localRoom.lobbyPlayers) {
+      if (lp.id === state.myId) {
+        lp.balloonId = cos.balloonId;
+        lp.trailId = cos.trailId;
+      }
+    }
     Engine.startMatch(state.localRoom, { mode, mapIndex, bossId });
     state.lastStatus = state.localRoom.status;
     resetMatchTelemetry();
     syncRendererCosmetics();
     hud.resetMatchState();
-    hud.el.endModal.hidden = true;
+    hud.closeEndModal?.();
     audio.setMusicPlaying(true);
     const snap = Engine.getSnapshot(state.localRoom, true);
     state.lastSnap = snap;
+    requestMatchAssetsForSnap(snap, MAPS[mapIndex] || MAPS[0]);
+    startGameLoop();
     processEvents(snap.events, state.myId, MAPS[mapIndex] || MAPS[0], snap);
   },
   onReturnMenu: async () => {
+    state.paused = false;
+    hud.closePauseDialog?.();
+    hud.closeEndModal?.();
+    stopGameLoop();
     audio.setMusicPlaying(false);
     syncSuddenDeathAudio(null);
     clearAllInputs();
     const wasOnline = state.isOnline;
-    if (wasOnline) await net.leaveRoom();
+    if (wasOnline) {
+      // Flush any in-flight /api/boom/claim-match-reward BEFORE leaving/closing the Online room!
+      await waitForStoreSync(1500);
+      await net.leaveRoom();
+    }
     hud.updateNetStatus(null);
     state.isOnline = false;
     state.onlineSnap = null;
@@ -698,6 +939,7 @@ const hud = new BoomHUD(renderer.atlas, {
     state.lastStatus = 'lobby';
     resetSpectate();
     renderer.resetInterpolation?.();
+    renderer.resetMatchFX?.();
     hud.setScreen('menu');
     hud.renderOnlineLobby(null, state.myId);
     if (wasOnline || hud.selectedMode === 'online') {
@@ -708,27 +950,15 @@ const hud = new BoomHUD(renderer.atlas, {
   }
 });
 
-// Safe Option 5A AI Sprite Asset Bootstrap (re-draws menu portraits, map strip & HUD icons once loaded!)
+// Tier 0 Boot Asset Preload (4 starters + selected char + items/fx/bombs; lazy-loads match & portraits on demand!)
 async function loadOption5AAssets() {
   try {
-    const tasks = [];
-    if (typeof renderer.atlas?.ensureAssetsLoaded === 'function') {
-      tasks.push(renderer.atlas.ensureAssetsLoaded());
-    } else if (typeof renderer.atlas?.loadAssets === 'function') {
-      tasks.push(renderer.atlas.loadAssets());
+    const selectedId = getSafeSelectedCharId(hud?.selectedCharId);
+    await preloadBootAssets([selectedId]);
+    if (renderer.floorCache && typeof renderer.floorCache.clear === 'function') {
+      renderer.floorCache.clear();
     }
-    if (typeof BoomSprites.ensureAssetsLoaded === 'function') {
-      tasks.push(BoomSprites.ensureAssetsLoaded());
-    } else if (typeof BoomSprites.loadAssets === 'function') {
-      tasks.push(BoomSprites.loadAssets());
-    }
-    if (tasks.length) {
-      await Promise.allSettled(tasks);
-      if (renderer.floorCache && typeof renderer.floorCache.clear === 'function') {
-        renderer.floorCache.clear();
-      }
-      hud.refreshAssets();
-    }
+    hud.refreshAssets();
   } catch (_) {
     // Graceful fallback to procedural BoomSpriteAtlas sprites
   }
@@ -741,13 +971,18 @@ net.onSnapshot = (snap) => {
     net.closeStream();
     net.session = null;
     hud.updateNetStatus(null);
+    hud.closePauseDialog?.();
+    hud.closeEndModal?.();
+    stopGameLoop();
     clearAllInputs();
     state.isOnline = false;
+    state.paused = false;
     state.onlineSnap = null;
     state.lastSnap = null;
     state.lastStatus = 'lobby';
     resetSpectate();
     renderer.resetInterpolation?.();
+    renderer.resetMatchFX?.();
     syncSuddenDeathAudio(null);
     audio.setMusicPlaying(false);
     hud.setScreen('menu');
@@ -763,48 +998,65 @@ net.onSnapshot = (snap) => {
   const snapMap = MAPS[snap.mapIndex] || MAPS[0];
 
   if (snap.status === 'lobby') {
+    stopGameLoop();
+    hud.closePauseDialog?.();
+    hud.closeEndModal?.();
     resetSpectate();
     renderer.resetInterpolation?.();
+    renderer.resetMatchFX?.();
     syncSuddenDeathAudio(null);
     if (snap.events?.length) processEvents(snap.events, state.myId, snapMap, snap);
     hud.setScreen('menu');
     hud.renderOnlineLobby(snap, state.myId);
     audio.setMusicPlaying(false);
   } else {
-    if (snap.status === 'countdown' && state.lastStatus !== 'countdown') {
+    const enteringMatch =
+      (snap.status === 'countdown' && state.lastStatus !== 'countdown') ||
+      (snap.status === 'playing' && (state.lastStatus === 'lobby' || state.lastStatus === 'finished'));
+    if (enteringMatch) {
+      state.paused = false;
+      hud.closePauseDialog?.();
+      hud.closeEndModal?.();
       resetSpectate();
       resetMatchTelemetry();
       syncRendererCosmetics();
       clearTouchNavigation();
       renderer.resetInterpolation?.();
+      renderer.resetMatchFX?.();
       hud.resetMatchEffects();
       syncSuddenDeathAudio(null);
+      requestMatchAssetsForSnap(snap, snapMap);
     }
     hud.setScreen('game');
-    maybeShowTouchHint();
+    syncMobileViewport();
+    startGameLoop();
+    maybeShowMatchHints();
     if (snap.events?.length) processEvents(snap.events, state.myId, snapMap, snap);
     audio.setTheme(resolveAudioTheme(snapMap.theme));
     if (snap.status === 'finished' && state.lastStatus !== 'finished') {
       syncSuddenDeathAudio(null);
+      hud.closePauseDialog?.();
       hud.updateMatchHUD(snapMap, snap, state.myId, 0, state.fps, state.spectateId);
       const me = (snap.players || []).find((p) => p.id === state.myId);
       const didWin = Boolean(me && snap.winnerTeam !== null && snap.winnerTeam === me.team);
+      const myRank = snap.mode === 'royale' ? computeRoyaleRank(snap, state.myId) : null;
       audio.playMatchEnd(didWin);
       const reward = grantMatchGalleonReward({
         mode: snap.mode,
         didWin,
+        rank: myRank,
         kills: me?.kills || 0,
         rescues: me?.rescues || 0,
         bossDamage: me?.bossDamage || 0
-      });
+      }, net.session);
       const qRes = recordMatchQuestStats({
         matchesPlayed: 1,
         wins: didWin ? 1 : 0,
         kills: me?.kills || 0,
         bombsPlaced: state.matchTelemetry.bombsPlaced,
         ultsCast: state.matchTelemetry.ultsCast,
-        bossHits: (me?.bossDamage || 0) + state.matchTelemetry.bossHits,
-        rescues: (me?.rescues || 0) + state.matchTelemetry.rescues
+        bossHits: Math.max(me?.bossDamage || 0, state.matchTelemetry.bossHits),
+        rescues: Math.max(me?.rescues || 0, state.matchTelemetry.rescues)
       });
       reward.newlyCompletedQuests = qRes.newlyCompleted;
       hud.refreshStoreState();
@@ -817,7 +1069,7 @@ net.onSnapshot = (snap) => {
     } else {
       syncSuddenDeathAudio(snap);
       hud.syncHostControls(snap, state.myId);
-      hud.el.endModal.hidden = true;
+      hud.closeEndModal?.();
       audio.setMusicPlaying(true);
     }
   }
@@ -834,26 +1086,57 @@ const PREVENT_KEYS = new Set([
   'F1', 'F2', 'F3', 'F4',
   'KeyV', 'KeyP', 'KeyM'
 ]);
+function hasOpenModalDialog() {
+  return Boolean(document.querySelector('dialog[open]'));
+}
+
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
-  if (e.code === 'Enter' && !hud.el.menu.hidden && !hud.el.controlsDialog?.open && e.target?.tagName !== 'BUTTON') {
-    e.preventDefault();
-    hud.triggerPlay();
-    return;
+  if (e.code === 'Enter' && !hud.el.menu.hidden && !hasOpenModalDialog()) {
+    const interactiveEl = e.target?.closest?.('a, button, input, select, textarea, [role="button"], [role="tab"], [role="radio"]');
+    if (!interactiveEl) {
+      e.preventDefault();
+      hud.triggerPlay();
+      return;
+    }
   }
-  if (e.code === 'Escape' && hud.el.storeScreen && !hud.el.storeScreen.hidden && !hud.el.storePurchaseDialog?.open) {
+  if (e.code === 'KeyM' && !hud.el.menu.hidden && !hasOpenModalDialog() && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
-    hud.setScreen('menu');
+    audio.unlock();
+    const muted = audio.toggleMute();
+    hud.updateMuteLabel(muted);
+    hud.syncAudioControls?.(audio);
     return;
   }
   if (hud.el.gameView.hidden) return;
+  if (e.code === 'Escape') {
+    if (hud.el.pauseDialog?.open || state.paused) {
+      e.preventDefault();
+      setPaused(false);
+      return;
+    }
+    if (hasOpenModalDialog()) {
+      // Non-dismissable end/clear/fail dialog is open -> never open Pause underneath it
+      return;
+    }
+    if (hud.isNarrowViewport() && hud.el.sideHud?.classList.contains('drawer-open')) {
+      e.preventDefault();
+      hud.setSideHudOpen(false);
+      return;
+    }
+    const activeSnap = state.isOnline ? state.onlineSnap : state.localRoom;
+    if (activeSnap && (activeSnap.status === 'playing' || activeSnap.status === 'countdown')) {
+      e.preventDefault();
+      setPaused(true, { showDialog: true });
+      return;
+    }
+    return;
+  }
+  // Never hijack Tab/Space/WASD/skills while paused OR while ANY modal <dialog> (End, Adventure Clear/Fail, Online Pause) is open!
+  if (state.paused || hasOpenModalDialog()) return;
   if (e.code === 'Tab') {
     e.preventDefault();
     hud.toggleSideHud();
-    return;
-  }
-  if (e.code === 'Escape' && hud.isNarrowViewport()) {
-    hud.setSideHudOpen(false);
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -869,10 +1152,24 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   audio.unlock();
   if (e.code === 'KeyP') hud.updateCrtLabel(renderer.toggleMode());
-  else if (e.code === 'KeyM') hud.updateMuteLabel(audio.toggleMute());
+  else if (e.code === 'KeyM') {
+    const muted = audio.toggleMute();
+    hud.updateMuteLabel(muted);
+    hud.syncAudioControls?.(audio);
+  }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => clearAllInputs());
+window.addEventListener('blur', () => {
+  clearAllInputs();
+  if (canPauseCurrentMatch() && !state.paused) {
+    setPaused(true, { showDialog: true });
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && canPauseCurrentMatch() && !state.paused) {
+    setPaused(true, { showDialog: true });
+  }
+});
 
 // Mobile PC-Feel Direct-Touch Movement:
 // 1. Dynamic Floating Anchor 4-Way Swipe (instant 90deg L-turns & 180deg U-turns anywhere on canvas)
@@ -886,14 +1183,21 @@ const touchNav = {
   goalY: 0,
   expiresAt: 0,
   lastHapticAt: 0,
-  hintDismissed: false
+  hintDismissed: ftueFlags.mobileHintDismissed
 };
 
 const touchHintEl = document.getElementById('mobile-touch-hint');
+const desktopHintEl = document.getElementById('desktop-controls-hint');
+const desktopHintDismissBtn = document.getElementById('btn-dismiss-desktop-hint');
 let touchHintTimer = null;
+let desktopHintTimer = null;
 
 function dismissTouchHint() {
   touchNav.hintDismissed = true;
+  if (!ftueFlags.mobileHintDismissed) {
+    ftueFlags.mobileHintDismissed = true;
+    saveFtueFlags(ftueFlags);
+  }
   if (touchHintTimer) {
     clearTimeout(touchHintTimer);
     touchHintTimer = null;
@@ -904,14 +1208,41 @@ function dismissTouchHint() {
   }
 }
 
-function maybeShowTouchHint() {
-  if (!touchHintEl || touchNav.hintDismissed || !state.isMobileLayout) return;
-  touchHintEl.hidden = false;
-  touchHintEl.classList.add('visible');
-  if (touchHintTimer) clearTimeout(touchHintTimer);
-  touchHintTimer = setTimeout(() => {
-    dismissTouchHint();
-  }, 4200);
+function dismissDesktopHint() {
+  if (!ftueFlags.desktopHintDismissed) {
+    ftueFlags.desktopHintDismissed = true;
+    saveFtueFlags(ftueFlags);
+  }
+  if (desktopHintTimer) {
+    clearTimeout(desktopHintTimer);
+    desktopHintTimer = null;
+  }
+  if (desktopHintEl) {
+    desktopHintEl.hidden = true;
+    desktopHintEl.classList.remove('visible');
+  }
+}
+
+desktopHintDismissBtn?.addEventListener('click', dismissDesktopHint);
+
+function maybeShowMatchHints() {
+  if (state.isMobileLayout) {
+    if (!touchHintEl || touchNav.hintDismissed) return;
+    touchHintEl.hidden = false;
+    touchHintEl.classList.add('visible');
+    if (touchHintTimer) clearTimeout(touchHintTimer);
+    touchHintTimer = setTimeout(() => {
+      dismissTouchHint();
+    }, 4500);
+  } else {
+    if (!desktopHintEl || ftueFlags.desktopHintDismissed) return;
+    desktopHintEl.hidden = false;
+    desktopHintEl.classList.add('visible');
+    if (desktopHintTimer) clearTimeout(desktopHintTimer);
+    desktopHintTimer = setTimeout(() => {
+      dismissDesktopHint();
+    }, 6500);
+  }
 }
 
 function setTouchMoveDir(up, down, left, right) {
@@ -997,12 +1328,12 @@ function ensureNavScratch(total) {
   navPrev.fill(-1, 0, total);
 }
 
-function computeTouchPath(grid, gridW, gridH, bombs, totems, me, targetX, targetY) {
+function computeTouchPath(grid, gridW, gridH, bombs, totems, splashes, me, targetX, targetY) {
   const startTx = Math.max(0, Math.min(gridW - 1, Math.floor(me.x)));
   const startTy = Math.max(0, Math.min(gridH - 1, Math.floor(me.y)));
   const startKey = startTy * gridW + startTx;
 
-  populateDynamicBlockers(gridW, gridH, bombs, totems);
+  populateDynamicBlockers(gridW, gridH, bombs, totems, splashes);
 
   let goalTx = Math.max(0, Math.min(gridW - 1, Math.floor(targetX)));
   let goalTy = Math.max(0, Math.min(gridH - 1, Math.floor(targetY)));
@@ -1212,7 +1543,7 @@ function updateTouchNavigation(now) {
 
   const targetX = touchNav.goalX;
   const targetY = touchNav.goalY;
-  const nav = computeTouchPath(grid, gridW, gridH, src.bombs, src.adventure?.totems, me, targetX, targetY);
+  const nav = computeTouchPath(grid, gridW, gridH, src.bombs, src.adventure?.totems, src.splashes, me, targetX, targetY);
   renderer.setTouchNavVisual?.({
     x: nav.goalX,
     y: nav.goalY,
@@ -1279,17 +1610,14 @@ function updateTouchNavigation(now) {
   if (!canvas) return;
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.code === 'Escape' && hud.el.storeScreen && !hud.el.storeScreen.hidden && !hud.el.storePurchaseDialog?.open) {
-    e.preventDefault();
-    hud.setScreen('menu');
-    return;
-  }
-  if (hud.el.gameView.hidden) return;
+    if (hud.el.gameView.hidden || state.paused) return;
     if (!state.isMobileLayout && e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
     if (hud.el.sideHud?.classList.contains('drawer-open')) return;
     e.preventDefault();
     audio.unlock();
     dismissTouchHint();
+    // Refresh cached canvas rect once on pointerdown in case #boss-hp-bar or mobile browser chrome shifted rect.top
+    renderer.refreshCanvasClientRect?.();
 
     if (touchNav.activePointerId !== null) return;
 
@@ -1449,13 +1777,35 @@ function syncMobileViewport() {
     gameEl.classList.toggle('is-mobile-zoom', isMobile && state.mobileZoomMode === 'zoom');
     gameEl.classList.toggle('is-mobile-fit', isMobile && state.mobileZoomMode === 'fit');
   }
+  state.canvasCssW = canvas?.clientWidth || state.canvasCssW || 0;
+  state.canvasCssH = canvas?.clientHeight || state.canvasCssH || 0;
   hud.updateMobileZoomButton(state.mobileZoomMode, isMobile);
   renderer.setViewportProfile({
     isMobile,
     zoomMode: state.mobileZoomMode,
-    cssW: canvas?.clientWidth || 0,
-    cssH: canvas?.clientHeight || 0
+    cssW: state.canvasCssW,
+    cssH: state.canvasCssH
   });
+}
+
+if (typeof ResizeObserver !== 'undefined' && canvas) {
+  const canvasRO = new ResizeObserver((entries) => {
+    const entry = entries[0];
+    if (!entry) return;
+    const w = Math.round(entry.contentRect.width);
+    const h = Math.round(entry.contentRect.height);
+    if (w > 0 && h > 0 && (w !== state.canvasCssW || h !== state.canvasCssH)) {
+      state.canvasCssW = w;
+      state.canvasCssH = h;
+      renderer.setViewportProfile({
+        isMobile: state.isMobileLayout,
+        zoomMode: state.mobileZoomMode,
+        cssW: w,
+        cssH: h
+      });
+    }
+  });
+  canvasRO.observe(canvas);
 }
 
 window.addEventListener('resize', syncMobileViewport, { passive: true });
@@ -1481,18 +1831,51 @@ if (window.location.hash === '#store') {
 }
 hud.setScreen('menu');
 hud.updateCrtLabel('glossy');
-hud.updateMuteLabel(false);
+hud.updateMuteLabel(audio.muted);
+hud.syncAudioControls?.(audio);
 syncMobileViewport();
 loadOption5AAssets();
 
 const syncLobbyStoreOnReturn = () => {
-  if (!hud.el.menu || hud.el.menu.hidden) return;
+  syncRendererCosmetics();
+  audio.syncFromStorage?.();
+  hud.updateMuteLabel(audio.muted);
+  hud.syncAudioControls?.(audio);
   hud.refreshStoreState();
+  hud.refreshQuestState?.();
+  if (!hud.el.menu || hud.el.menu.hidden) return;
   hud.renderCharGrid();
+  hud.renderCharSpotlight?.();
   hud.updateCharHighlight({ scrollToActive: true, instantScroll: true });
 };
 window.addEventListener('pageshow', syncLobbyStoreOnReturn);
 window.addEventListener('storage', syncLobbyStoreOnReturn);
+window.addEventListener('hogwarts:store-reconciled', (ev) => {
+  hud.refreshStoreState();
+  hud.refreshQuestState?.();
+  const detail = ev?.detail || {};
+  if (detail.kind === 'online_match' && hud.el.endRewardBanner && !hud.el.endRewardBanner.hidden) {
+    if (detail.rejected) {
+      hud.el.endRewardBanner.textContent = detail.error
+        ? `ℹ️ ${detail.error}`
+        : 'ℹ️ Trận chưa đủ điều kiện ghi nhận Galleon máy chủ.';
+    } else if (detail.synced && Number.isFinite(detail.added)) {
+      hud.el.endRewardBanner.textContent = `🪙 +${detail.added.toLocaleString('vi-VN')} Galleon · ${detail.label || 'Thưởng trận Online'} (Ví: ${(detail.state?.galleons ?? 0).toLocaleString('vi-VN')})`;
+    }
+  }
+});
+// Flush any pending server storeToken sync before navigating to store.html so signed rewards are never lost!
+document.addEventListener('click', (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+  const link = e.target?.closest?.('a[href*="store.html"]');
+  if (!link) return;
+  const href = link.getAttribute('href');
+  if (!href) return;
+  e.preventDefault();
+  waitForStoreSync(1500).finally(() => {
+    window.location.href = href;
+  });
+});
 window.addEventListener('hashchange', () => {
   if (window.location.hash === '#store') {
     window.location.href = './store.html';
@@ -1501,7 +1884,12 @@ window.addEventListener('hashchange', () => {
 
 let lastTime = performance.now();
 function loop(now) {
-  requestAnimationFrame(loop);
+  state.rafId = 0;
+  if (!state.localRoom && !(state.isOnline && state.onlineSnap && state.onlineSnap.status !== 'lobby')) {
+    return;
+  }
+  state.rafId = requestAnimationFrame(loop);
+
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
@@ -1527,116 +1915,121 @@ function loop(now) {
     }
   } else if (state.localRoom) {
     const room = state.localRoom;
-    state.accumulator += dt;
-    while (state.accumulator >= Engine.DT) {
-      if (room.status === 'playing' || room.status === 'countdown') {
-        updateTouchNavigation(now);
-        Engine.setPlayerInput(room, state.myId, buildInput(now));
-      } else {
-        clearTouchNavigation();
-      }
-      const prev = room.status;
-      Engine.tick(room, Engine.DT);
-      state.accumulator -= Engine.DT;
-      if (room.status === 'finished' && prev !== 'finished') {
-        const sEnd = Engine.getSnapshot(room, true);
-        const endMap = MAPS[room.mapIndex] || MAPS[0];
-        state.lastSnap = sEnd;
-        syncSuddenDeathAudio(null);
-        processEvents(sEnd.events, state.myId, endMap, sEnd);
-        hud.updateMatchHUD(endMap, sEnd, state.myId, 0, state.fps, state.spectateId);
-        audio.setMusicPlaying(false);
-        if (sEnd.mode === 'adventure' && sEnd.adventure) {
-          const adv = sEnd.adventure;
-          const didWin = Boolean(adv.completed && sEnd.winnerTeam === 0);
-          audio.playMatchEnd(didWin);
-          if (didWin) {
-            const prog = recordAdventureClear(adv.stage, adv.starsEarned, adv.stageScore, adv.score);
-            const isBossStg = Boolean(adv.isBossStage || adv.stage % 7 === 0);
+    if (!state.paused) {
+      state.accumulator += dt;
+      while (state.accumulator >= Engine.DT) {
+        if (room.status === 'playing' || room.status === 'countdown') {
+          updateTouchNavigation(now);
+          Engine.setPlayerInput(room, state.myId, buildInput(now));
+        } else {
+          clearTouchNavigation();
+        }
+        const prev = room.status;
+        Engine.tick(room, Engine.DT);
+        state.accumulator -= Engine.DT;
+        if (room.status === 'finished' && prev !== 'finished') {
+          const sEnd = Engine.getSnapshot(room, true);
+          const endMap = MAPS[room.mapIndex] || MAPS[0];
+          state.lastSnap = sEnd;
+          syncSuddenDeathAudio(null);
+          processEvents(sEnd.events, state.myId, endMap, sEnd);
+          hud.updateMatchHUD(endMap, sEnd, state.myId, 0, state.fps, state.spectateId);
+          audio.setMusicPlaying(false);
+          if (sEnd.mode === 'adventure' && sEnd.adventure) {
+            const adv = sEnd.adventure;
+            const didWin = Boolean(adv.completed && sEnd.winnerTeam === 0);
+            audio.playMatchEnd(didWin);
+            if (didWin) {
+              const prog = recordAdventureClear(adv.stage, adv.starsEarned, adv.stageScore, adv.score);
+              const isBossStg = Boolean(adv.isBossStage || adv.stage % 7 === 0);
+              const reward = grantMatchGalleonReward({
+                mode: 'adventure',
+                didWin: true,
+                starsEarned: adv.starsEarned,
+                isBossStage: isBossStg
+              });
+              const meAdv = (sEnd.players || []).find((p) => p.id === state.myId);
+              const qRes = recordMatchQuestStats({
+                matchesPlayed: 1,
+                wins: 1,
+                kills: meAdv?.kills || 0,
+                bombsPlaced: state.matchTelemetry.bombsPlaced,
+                ultsCast: state.matchTelemetry.ultsCast,
+                bossHits: (isBossStg ? 1 : 0) + Math.max(meAdv?.bossDamage || 0, state.matchTelemetry.bossHits),
+                advClears: 1,
+                rescues: Math.max(meAdv?.rescues || 0, state.matchTelemetry.rescues)
+              });
+              reward.newlyCompletedQuests = qRes.newlyCompleted;
+              hud.refreshStoreState();
+              hud.refreshQuestState?.();
+              const buffs = rollBuffChoices(prog.activeRun, adv.stage, adv.lives, adv.maxLives);
+              hud.showAdventureClearDialog(sEnd, buffs, reward);
+            } else {
+              const meAdv = (sEnd.players || []).find((p) => p.id === state.myId);
+              const reward = grantMatchGalleonReward({
+                mode: 'adventure',
+                didWin: false,
+                kills: meAdv?.kills || 0,
+                rescues: meAdv?.rescues || 0
+              });
+              const qRes = recordMatchQuestStats({
+                matchesPlayed: 1,
+                kills: meAdv?.kills || 0,
+                bombsPlaced: state.matchTelemetry.bombsPlaced,
+                ultsCast: state.matchTelemetry.ultsCast,
+                bossHits: Math.max(meAdv?.bossDamage || 0, state.matchTelemetry.bossHits),
+                rescues: Math.max(meAdv?.rescues || 0, state.matchTelemetry.rescues)
+              });
+              reward.newlyCompletedQuests = qRes.newlyCompleted;
+              hud.refreshStoreState();
+              hud.refreshQuestState?.();
+              hud.showAdventureFailDialog(sEnd, reward);
+            }
+          } else {
+            const me = (sEnd.players || []).find((p) => p.id === state.myId);
+            const didWin = Boolean(me && sEnd.winnerTeam !== null && sEnd.winnerTeam === me.team);
+            const myRank = sEnd.mode === 'royale' ? computeRoyaleRank(sEnd, state.myId) : null;
+            audio.playMatchEnd(didWin);
             const reward = grantMatchGalleonReward({
-              mode: 'adventure',
-              didWin: true,
-              starsEarned: adv.starsEarned,
-              isBossStage: isBossStg
+              mode: sEnd.mode,
+              didWin,
+              rank: myRank,
+              kills: me?.kills || 0,
+              rescues: me?.rescues || 0,
+              bossDamage: me?.bossDamage || 0
             });
-            const meAdv = (sEnd.players || []).find((p) => p.id === state.myId);
             const qRes = recordMatchQuestStats({
               matchesPlayed: 1,
-              wins: 1,
-              kills: (meAdv?.kills || 0) + (adv.monstersDefeated || 0),
+              wins: didWin ? 1 : 0,
+              kills: me?.kills || 0,
               bombsPlaced: state.matchTelemetry.bombsPlaced,
               ultsCast: state.matchTelemetry.ultsCast,
-              bossHits: (isBossStg ? 1 : 0) + (meAdv?.bossDamage || 0) + state.matchTelemetry.bossHits,
-              advClears: 1,
-              rescues: (meAdv?.rescues || 0) + state.matchTelemetry.rescues
+              bossHits: Math.max(me?.bossDamage || 0, state.matchTelemetry.bossHits),
+              rescues: Math.max(me?.rescues || 0, state.matchTelemetry.rescues)
             });
             reward.newlyCompletedQuests = qRes.newlyCompleted;
             hud.refreshStoreState();
             hud.refreshQuestState?.();
-            const buffs = rollBuffChoices(prog.activeRun, adv.stage, adv.lives, adv.maxLives);
-            hud.showAdventureClearDialog(sEnd, buffs, reward);
-          } else {
-            const meAdv = (sEnd.players || []).find((p) => p.id === state.myId);
-            recordMatchQuestStats({
-              matchesPlayed: 1,
-              kills: (meAdv?.kills || 0) + (adv.monstersDefeated || 0),
-              bombsPlaced: state.matchTelemetry.bombsPlaced,
-              ultsCast: state.matchTelemetry.ultsCast,
-              bossHits: (meAdv?.bossDamage || 0) + state.matchTelemetry.bossHits,
-              rescues: (meAdv?.rescues || 0) + state.matchTelemetry.rescues
-            });
-            hud.refreshQuestState?.();
-            hud.showAdventureFailDialog(sEnd);
+            hud.showEndModal(sEnd, state.myId, reward);
           }
-        } else {
-          const me = (sEnd.players || []).find((p) => p.id === state.myId);
-          const didWin = Boolean(me && sEnd.winnerTeam !== null && sEnd.winnerTeam === me.team);
-          audio.playMatchEnd(didWin);
-          const reward = grantMatchGalleonReward({
-            mode: sEnd.mode,
-            didWin,
-            kills: me?.kills || 0,
-            rescues: me?.rescues || 0,
-            bossDamage: me?.bossDamage || 0
-          });
-          const qRes = recordMatchQuestStats({
-            matchesPlayed: 1,
-            wins: didWin ? 1 : 0,
-            kills: me?.kills || 0,
-            bombsPlaced: state.matchTelemetry.bombsPlaced,
-            ultsCast: state.matchTelemetry.ultsCast,
-            bossHits: (me?.bossDamage || 0) + state.matchTelemetry.bossHits,
-            rescues: (me?.rescues || 0) + state.matchTelemetry.rescues
-          });
-          reward.newlyCompletedQuests = qRes.newlyCompleted;
-          hud.refreshStoreState();
-          hud.refreshQuestState?.();
-          hud.showEndModal(sEnd, state.myId, reward);
         }
       }
+      snap = Engine.getSnapshot(room, true);
+      state.lastSnap = snap;
+      map = MAPS[room.mapIndex] || MAPS[0];
+      processEvents(snap.events, state.myId, map, snap);
+    } else {
+      snap = state.lastSnap || Engine.getSnapshot(room, false, { omitEvents: true });
+      map = MAPS[room.mapIndex] || MAPS[0];
     }
-    snap = Engine.getSnapshot(room, true);
-    map = MAPS[room.mapIndex] || MAPS[0];
-    state.lastSnap = snap;
-    processEvents(snap.events, state.myId, map, snap);
   }
 
   if (snap && snap.status !== 'lobby') {
-    if (state.isMobileLayout && canvas) {
-      renderer.setViewportProfile({
-        isMobile: true,
-        zoomMode: state.mobileZoomMode,
-        cssW: canvas.clientWidth,
-        cssH: canvas.clientHeight
-      });
-    }
-    syncSuddenDeathAudio(snap);
+    syncSuddenDeathAudio(state.paused ? null : snap);
     syncSpectateTarget(snap);
-    renderer.render(map, snap, state.myId, dt, { isOnline: state.isOnline });
-    hud.updateMatchHUD(map, snap, state.myId, dt, state.fps, state.spectateId);
+    renderer.render(map, snap, state.myId, state.paused ? 0 : dt, { isOnline: state.isOnline });
+    hud.updateMatchHUD(map, snap, state.myId, state.paused ? 0 : dt, state.fps, state.spectateId);
     sanitizeDisabledTouchButtons();
     renderVisibleMinimaps(snap, now);
   }
 }
-
-requestAnimationFrame(loop);
