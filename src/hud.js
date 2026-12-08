@@ -11,20 +11,16 @@ import {
   EMOTE_BY_ID
 } from '../shared/catalog.mjs?v=15.1';
 import {
-  RARITY_META,
   STORE_OFFER_BY_ID,
-  GALLEON_PACKS,
-  GALLEON_PACK_BY_ID,
   isCharacterUnlocked,
   getUnlockedCharacters,
   getOrderedRosterForDock
-} from '../shared/store-catalog.mjs?v=16.6';
+} from '../shared/store-catalog.mjs?v=16.7';
 import {
   loadStoreState,
   getSafeSelectedCharId,
-  buyCharacterInStore,
-  topUpGalleonPack
-} from './store-manager.js?v=16.6';
+  saveSelectedCharId
+} from './store-manager.js?v=16.7';
 import { MAPS } from '../shared/maps.mjs?v=15.1';
 import {
   ADVENTURE_TOTAL_STAGES,
@@ -251,11 +247,7 @@ export class BoomHUD {
     this.atlas = atlas;
     this.cb = callbacks;
     this.storeState = loadStoreState();
-    this.selectedCharId = getSafeSelectedCharId('harry', this.storeState);
-    this.storeTab = 'all';
-    this.storeHouse = 'all';
-    this.storePendingDialog = null;
-    this.storeToastTimer = null;
+    this.selectedCharId = getSafeSelectedCharId(this.storeState.selectedCharId, this.storeState);
     this.lastUnlockedSig = '';
     this.selectedMode = 'ffa'; // ffa | adventure | royale | team | boss | online
     this.onlineMode = 'ffa';
@@ -615,7 +607,6 @@ export class BoomHUD {
     this.updateBossChipHighlight();
     this.refreshAdventureMenu();
     this.syncWalletUI();
-    this.renderStorePage();
     this.syncModeUI();
   }
 
@@ -919,7 +910,7 @@ export class BoomHUD {
 
   refreshStoreState() {
     this.storeState = loadStoreState();
-    this.selectedCharId = getSafeSelectedCharId(this.selectedCharId, this.storeState);
+    this.selectedCharId = getSafeSelectedCharId(this.storeState.selectedCharId || this.selectedCharId, this.storeState);
     this.syncWalletUI();
     return this.storeState;
   }
@@ -942,364 +933,17 @@ export class BoomHUD {
     const bal = (this.storeState?.galleons || 0).toLocaleString('vi-VN');
     const unlockedCount = this.storeState?.unlockedChars?.length || 4;
     if (this.el.lobbyWalletAmount) this.el.lobbyWalletAmount.textContent = bal;
-    if (this.el.storeWalletAmount) this.el.storeWalletAmount.textContent = bal;
-    if (this.el.storeOwnedPill) {
-      this.el.storeOwnedPill.textContent = `🔓 ${unlockedCount} / ${CHARACTERS.length} SỞ HỮU`;
-    }
     if (this.el.heroUnlockPill) {
       this.el.heroUnlockPill.textContent = `🔓 ${unlockedCount}/${CHARACTERS.length} · 🛒`;
     }
-    if (this.el.storeTablist) {
-      const lockedCount = Math.max(0, CHARACTERS.length - unlockedCount);
-      const tAll = this.el.storeTablist.querySelector('[data-store-tab="all"]');
-      const tLocked = this.el.storeTablist.querySelector('[data-store-tab="locked"]');
-      const tOwned = this.el.storeTablist.querySelector('[data-store-tab="owned"]');
-      if (tAll) tAll.textContent = `🧙 Tất cả (${CHARACTERS.length})`;
-      if (tLocked) tLocked.textContent = `🔒 Chưa mở (${lockedCount})`;
-      if (tOwned) tOwned.textContent = `✅ Đã sở hữu (${unlockedCount})`;
-    }
-  }
-
-  showStoreToast(message, kind = 'success') {
-    const toast = this.el.storeToast;
-    if (!toast) return;
-    toast.textContent = message;
-    toast.classList.toggle('warn', kind === 'warn');
-    toast.hidden = false;
-    clearTimeout(this.storeToastTimer);
-    this.storeToastTimer = setTimeout(() => {
-      toast.hidden = true;
-    }, 3200);
   }
 
   openStore({ tab = null, focusCharId = null } = {}) {
-    this.refreshStoreState();
-    if (tab) this.storeTab = tab;
-    else if (focusCharId && this.storeTab === 'vault') this.storeTab = 'all';
-    this.setScreen('store');
-    this.renderStorePage();
-    if (focusCharId && Object.hasOwn(CHAR_BY_ID, focusCharId)) {
-      if (!isCharacterUnlocked(this.storeState, focusCharId)) {
-        this.openStoreCharDialog(focusCharId);
-      }
-    }
-  }
-
-  setStoreTab(tabId) {
-    this.storeTab = tabId || 'all';
-    if (this.el.storeTablist) {
-      const tabs = [...this.el.storeTablist.querySelectorAll('[role="tab"]')];
-      for (const tab of tabs) {
-        const active = tab.dataset.storeTab === this.storeTab;
-        tab.setAttribute('aria-selected', active ? 'true' : 'false');
-        tab.tabIndex = active ? 0 : -1;
-        if (active) {
-          tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-        }
-      }
-    }
-    const isVault = this.storeTab === 'vault';
-    if (this.el.storeHouseFilters) this.el.storeHouseFilters.hidden = isVault;
-    if (this.el.storeWizardsPanel) {
-      this.el.storeWizardsPanel.hidden = isVault;
-      const activeTabEl = this.el.storeTablist?.querySelector(`[data-store-tab="${this.storeTab}"]`);
-      if (!isVault && activeTabEl?.id) {
-        this.el.storeWizardsPanel.setAttribute('aria-labelledby', activeTabEl.id);
-      }
-    }
-    if (this.el.storeVaultPanel) this.el.storeVaultPanel.hidden = !isVault;
-    this.renderStorePage();
-  }
-
-  renderStorePage() {
-    this.syncWalletUI();
-    if (this.el.storeTablist) {
-      this.el.storeTablist.querySelectorAll('[role="tab"]').forEach((tab) => {
-        const active = tab.dataset.storeTab === this.storeTab;
-        tab.setAttribute('aria-selected', active ? 'true' : 'false');
-        tab.tabIndex = active ? 0 : -1;
-      });
-    }
-    const isVault = this.storeTab === 'vault';
-    if (this.el.storeHouseFilters) this.el.storeHouseFilters.hidden = isVault;
-    if (this.el.storeWizardsPanel) this.el.storeWizardsPanel.hidden = isVault;
-    if (this.el.storeVaultPanel) this.el.storeVaultPanel.hidden = !isVault;
-
-    if (this.el.storeWizardGrid && !isVault) {
-      const balance = this.storeState.galleons || 0;
-      const ordered = getOrderedRosterForDock(this.storeState);
-      const filtered = ordered.filter((c) => {
-        const unlocked = isCharacterUnlocked(this.storeState, c.id);
-        const offer = STORE_OFFER_BY_ID[c.id];
-        if (this.storeTab === 'locked' && unlocked) return false;
-        if (this.storeTab === 'owned' && !unlocked) return false;
-        if (this.storeTab === 'legendary' && offer?.rarity !== 'legendary') return false;
-        if (this.storeTab === 'epic_rare' && offer?.rarity !== 'epic' && offer?.rarity !== 'rare') return false;
-        if (this.storeHouse !== 'all' && c.house !== this.storeHouse) return false;
-        return true;
-      });
-
-      this.el.storeWizardGrid.innerHTML = '';
-      if (!filtered.length) {
-        this.el.storeWizardGrid.innerHTML = '<div class="empty-note">Không có phù thủy nào khớp bộ lọc hiện tại!</div>';
-      } else {
-        const frag = document.createDocumentFragment();
-        for (const c of filtered) {
-          const unlocked = isCharacterUnlocked(this.storeState, c.id);
-          const equipped = unlocked && this.selectedCharId === c.id;
-          const offer = STORE_OFFER_BY_ID[c.id] || { price: 1000, rarity: 'epic', isStarter: false };
-          const rarity = RARITY_META[offer.rarity] || RARITY_META.epic;
-          const canAfford = balance >= offer.price;
-          const ult = c.ultimate;
-          const ultIco = ult ? (ULT_ICONS[ult.id] || '✨') : '✨';
-
-          const card = document.createElement('article');
-          card.className = `store-card${unlocked ? ' is-owned' : ' is-locked'}${equipped ? ' is-equipped' : ''}`;
-          card.dataset.charId = c.id;
-          card.style.setProperty('--card-accent', c.primary);
-          card.style.setProperty('--rarity-col', rarity.color);
-
-          const priceHtml = offer.isStarter
-            ? '<span class="store-price-label free">🎁 Khởi đầu</span>'
-            : unlocked
-              ? '<span class="store-price-label free">✓ Đã mở khóa</span>'
-              : `<span class="store-price-label">🪙 ${offer.price.toLocaleString('vi-VN')}</span>`;
-
-          const btnCls = equipped
-            ? 'equipped'
-            : unlocked
-              ? 'equip'
-              : `buy${canAfford ? '' : ' unaffordable'}`;
-          const btnTxt = equipped
-            ? '✓ Đang dùng'
-            : unlocked
-              ? '✨ Trang bị'
-              : canAfford
-                ? '🔓 Mở khóa'
-                : '🔒 Xem & Mua';
-
-          card.innerHTML = `
-            <div class="store-card-media" data-inspect-char="${escHtml(c.id)}">
-              <div class="store-card-badges">
-                <span class="store-rarity-badge">${escHtml(rarity.label)}</span>
-                <span class="store-lock-tag${unlocked ? ' owned' : ''}">${unlocked ? (offer.isStarter ? 'Khởi đầu' : 'Đã mở') : '🔒 Khóa'}</span>
-              </div>
-              <img class="store-card-img" src="${this.getPortraitSrc(c.id)}" alt="${escHtml(c.name)}" width="92" height="92" decoding="async" />
-            </div>
-            <header class="store-card-header">
-              <h3>${escHtml(c.name)}</h3>
-              <p class="store-card-role">${escHtml(c.role)}</p>
-            </header>
-            <div class="store-card-content">
-              <div class="store-stat-row">
-                <span class="store-stat-chip" title="Bóng khởi đầu / tối đa">💧 ${c.start.bombs}/${c.max.bombs}</span>
-                <span class="store-stat-chip" title="Độ dài tia khởi đầu / tối đa">🔥 ${c.start.power}/${c.max.power}</span>
-                <span class="store-stat-chip" title="Tốc độ khởi đầu / tối đa">⚡ ${c.start.speed}/${c.max.speed}</span>
-                ${c.start.kick ? '<span class="store-stat-chip">🥾 Đá</span>' : ''}
-                ${c.start.needle > 0 ? `<span class="store-stat-chip">💉×${c.start.needle}</span>` : ''}
-                ${c.start.dart > 0 ? `<span class="store-stat-chip">🎯×${c.start.dart}</span>` : ''}
-              </div>
-              ${ult ? `<div class="store-ult-pill" style="--ult-col:${escHtml(ult.color)}"><span>${ultIco}</span><strong>[R] ${escHtml(ult.name)}</strong></div>` : ''}
-            </div>
-            <footer class="store-card-footer">
-              ${priceHtml}
-              <button type="button" class="store-action-btn ${btnCls}" data-store-action="${unlocked ? 'equip' : 'buy'}" data-char-id="${escHtml(c.id)}" ${equipped ? 'disabled' : ''}>${btnTxt}</button>
-            </footer>
-          `;
-
-          const media = card.querySelector('.store-card-media');
-          if (media) {
-            media.addEventListener('click', () => {
-              if (!unlocked) this.openStoreCharDialog(c.id);
-              else if (!equipped) this.equipCharacterFromStore(c.id);
-            });
-          }
-          const actBtn = card.querySelector('[data-store-action]');
-          if (actBtn) {
-            actBtn.addEventListener('click', () => {
-              if (!unlocked) this.openStoreCharDialog(c.id);
-              else if (!equipped) this.equipCharacterFromStore(c.id);
-            });
-          }
-          frag.appendChild(card);
-        }
-        this.el.storeWizardGrid.appendChild(frag);
-      }
-    }
-
-    if (this.el.storeVaultGrid) {
-      this.el.storeVaultGrid.innerHTML = '';
-      const frag = document.createDocumentFragment();
-      for (const pack of GALLEON_PACKS) {
-        const card = document.createElement('article');
-        card.className = 'vault-pack-card';
-        card.style.setProperty('--pack-accent', pack.accent);
-        card.innerHTML = `
-          <div class="vault-pack-top">
-            <span class="vault-pack-emoji" aria-hidden="true">${escHtml(pack.emoji)}</span>
-            ${pack.bonusLabel ? `<span class="vault-pack-tag">${escHtml(pack.bonusLabel)}</span>` : ''}
-          </div>
-          <header>
-            <h3>${escHtml(pack.name)}</h3>
-            <div class="vault-pack-amount">+${pack.galleons.toLocaleString('vi-VN')} 🪙</div>
-          </header>
-          <p class="vault-pack-desc">${escHtml(pack.desc)}</p>
-          <footer class="vault-pack-footer">
-            <span class="vault-pack-vnd">${escHtml(pack.displayPrice)}</span>
-            <button type="button" class="g-btn gold sm" data-pack-id="${escHtml(pack.id)}">NẠP NGAY</button>
-          </footer>
-        `;
-        card.querySelector('[data-pack-id]')?.addEventListener('click', () => {
-          this.openStorePackDialog(pack.id);
-        });
-        frag.appendChild(card);
-      }
-      this.el.storeVaultGrid.appendChild(frag);
-    }
-  }
-
-  equipCharacterFromStore(charId) {
-    if (!isCharacterUnlocked(this.storeState, charId)) return;
-    this.selectCharacterById(charId, { announce: true, scrollToActive: true, instantScroll: true });
-    this.renderStorePage();
-    const c = CHAR_BY_ID[charId];
-    this.showStoreToast(`✅ Đã trang bị ${c?.name || charId}! Bấm "Về Sảnh" để vào trận.`);
-  }
-
-  closeStoreDialog() {
-    const dlg = this.el.storePurchaseDialog;
-    this.storePendingDialog = null;
-    if (!dlg) return;
-    if (dlg.open && typeof dlg.close === 'function') dlg.close();
-    else dlg.removeAttribute('open');
-  }
-
-  openStoreCharDialog(charId) {
-    const dlg = this.el.storePurchaseDialog;
-    const c = CHAR_BY_ID[charId];
-    const offer = STORE_OFFER_BY_ID[charId];
-    if (!dlg || !c || !offer) return;
-    this.refreshStoreState();
-    const balance = this.storeState.galleons || 0;
-    const canAfford = balance >= offer.price;
-    const rarity = RARITY_META[offer.rarity] || RARITY_META.epic;
-    this.storePendingDialog = { type: 'char', charId };
-
-    if (this.el.storeDialogTitle) {
-      this.el.storeDialogTitle.textContent = `🔓 MỞ KHÓA ${c.shortName.toUpperCase()}`;
-    }
-    if (this.el.storeDlgBody) {
-      const remaining = balance - offer.price;
-      this.el.storeDlgBody.innerHTML = `
-        <div class="store-dlg-hero" style="--house-accent:${escHtml(c.primary)}">
-          <canvas id="store-dlg-preview-cv" class="store-dlg-canvas" width="160" height="160" aria-hidden="true"></canvas>
-          <div class="store-dlg-meta">
-            <span class="store-rarity-badge" style="--rarity-col:${escHtml(rarity.color)}">${escHtml(rarity.label)} · ${escHtml(c.house)}</span>
-            <h2>${escHtml(c.name)}</h2>
-            <p>${escHtml(c.perk)}</p>
-          </div>
-        </div>
-        ${c.ultimate ? `<div class="store-ult-pill" style="--ult-col:${escHtml(c.ultimate.color)}"><span>${ULT_ICONS[c.ultimate.id] || '✨'}</span><span><strong>[R] ${escHtml(c.ultimate.name)} (${c.ultimate.cooldown}s):</strong> ${escHtml(c.ultimate.desc)}</span></div>` : ''}
-        <div class="store-dlg-ledger">
-          <div class="store-ledger-row"><span>Giá mở khóa vĩnh viễn</span><strong>🪙 ${offer.price.toLocaleString('vi-VN')}</strong></div>
-          <div class="store-ledger-row"><span>Số dư ví hiện tại</span><strong>🪙 ${balance.toLocaleString('vi-VN')}</strong></div>
-          <div class="store-ledger-row total${canAfford ? '' : ' shortfall'}">
-            <span>${canAfford ? 'Số dư còn lại sau khi mua' : 'Còn thiếu để mở khóa'}</span>
-            <strong>🪙 ${Math.abs(remaining).toLocaleString('vi-VN')}</strong>
-          </div>
-        </div>
-      `;
-      const cv = this.el.storeDlgBody.querySelector('#store-dlg-preview-cv');
-      if (cv) this.drawFigureOnCanvas(cv, c.id);
-    }
-
-    if (this.el.btnStoreDlgConfirm) {
-      this.el.btnStoreDlgConfirm.hidden = !canAfford;
-      this.el.btnStoreDlgConfirm.disabled = !canAfford;
-      this.el.btnStoreDlgConfirm.textContent = `🪙 Thanh Toán (${offer.price.toLocaleString('vi-VN')})`;
-    }
-    if (this.el.btnStoreDlgVault) {
-      this.el.btnStoreDlgVault.hidden = canAfford;
-    }
-
-    if (!dlg.open) {
-      dlg.returnValue = '';
-      if (typeof dlg.showModal === 'function') dlg.showModal();
-      else dlg.setAttribute('open', '');
-    }
-  }
-
-  openStorePackDialog(packId) {
-    const dlg = this.el.storePurchaseDialog;
-    const pack = GALLEON_PACK_BY_ID[packId];
-    if (!dlg || !pack) return;
-    this.refreshStoreState();
-    const balance = this.storeState.galleons || 0;
-    this.storePendingDialog = { type: 'pack', packId };
-
-    if (this.el.storeDialogTitle) {
-      this.el.storeDialogTitle.textContent = `🏦 NẠP ${pack.name.toUpperCase()}`;
-    }
-    if (this.el.storeDlgBody) {
-      this.el.storeDlgBody.innerHTML = `
-        <div class="store-dlg-ledger">
-          <div class="store-ledger-row"><span>Gói Gringotts</span><strong>${escHtml(pack.emoji)} ${escHtml(pack.name)}</strong></div>
-          <div class="store-ledger-row"><span>Galleon nhận ngay</span><strong>+🪙 ${pack.galleons.toLocaleString('vi-VN')}</strong></div>
-          <div class="store-ledger-row"><span>Giá hiển thị (Demo)</span><strong>${escHtml(pack.displayPrice)} (Mô phỏng)</strong></div>
-          <div class="store-ledger-row total"><span>Số dư sau khi nạp</span><strong>🪙 ${(balance + pack.galleons).toLocaleString('vi-VN')}</strong></div>
-        </div>
-      `;
-    }
-    if (this.el.btnStoreDlgVault) this.el.btnStoreDlgVault.hidden = true;
-    if (this.el.btnStoreDlgConfirm) {
-      this.el.btnStoreDlgConfirm.hidden = false;
-      this.el.btnStoreDlgConfirm.disabled = false;
-      this.el.btnStoreDlgConfirm.textContent = `🏦 Xác Nhận Nạp +${pack.galleons.toLocaleString('vi-VN')} 🪙`;
-    }
-
-    if (!dlg.open) {
-      dlg.returnValue = '';
-      if (typeof dlg.showModal === 'function') dlg.showModal();
-      else dlg.setAttribute('open', '');
-    }
-  }
-
-  confirmStoreDialog() {
-    const pending = this.storePendingDialog;
-    if (!pending) return;
-
-    if (pending.type === 'char') {
-      const res = buyCharacterInStore(pending.charId);
-      this.storeState = res.state;
-      this.closeStoreDialog();
-      if (!res.ok) {
-        if (res.reason === 'insufficient_galleons') {
-          this.showStoreToast(`⚠️ Thiếu ${res.missing.toLocaleString('vi-VN')} Galleon! Hãy chiến đấu hoặc nạp thêm tại Kho Gringotts.`, 'warn');
-        }
-        this.renderStorePage();
-        return;
-      }
-      this.selectedCharId = pending.charId;
-      this.renderCharGrid();
-      this.updateCharHighlight({ scrollToActive: true, instantScroll: true });
-      this.renderStorePage();
-      this.cb.onSelectChar?.(this.selectedCharId, this.getPlayerName(), this.selectedTeam);
-      this.cb.onStorePurchase?.('character', pending.charId);
-      const c = CHAR_BY_ID[pending.charId];
-      this.showStoreToast(`🎉 Đã mở khóa & trang bị ${c?.name || pending.charId}!`);
-      return;
-    }
-
-    if (pending.type === 'pack') {
-      const res = topUpGalleonPack(pending.packId);
-      this.storeState = res.state;
-      this.closeStoreDialog();
-      if (res.ok) {
-        this.cb.onStorePurchase?.('pack', pending.packId);
-        this.setStoreTab('locked');
-        this.showStoreToast(`🪙 Đã nạp thành công +${res.added.toLocaleString('vi-VN')} Galleon vào ví Gringotts!`);
-      }
-    }
+    const qs = new URLSearchParams();
+    if (tab) qs.set('tab', tab);
+    if (focusCharId && Object.hasOwn(CHAR_BY_ID, focusCharId)) qs.set('buy', focusCharId);
+    const query = qs.toString();
+    window.location.href = `./store.html${query ? `?${query}` : ''}`;
   }
 
   drawFigureOnCanvas(cv, charId) {
@@ -1496,6 +1140,7 @@ export class BoomHUD {
     if (!c) return;
     const useInstant = instantScroll || Math.abs(idx - prevIdx) > 1;
     this.selectedCharId = c.id;
+    this.storeState = saveSelectedCharId(c.id);
     clearTimeout(this.charPendingResetTimer);
     if (scrollToActive && !fromSwipe && !useInstant) {
       this.charScrollPendingIdx = idx;
@@ -1834,73 +1479,7 @@ export class BoomHUD {
     if (this.el.btnCloseHud) this.el.btnCloseHud.addEventListener('click', () => this.setSideHudOpen(false));
     if (this.el.hudBackdrop) this.el.hudBackdrop.addEventListener('click', () => this.setSideHudOpen(false));
     this.el.btnEndReplay.addEventListener('click', () => this.cb.onRematch());
-    if (this.el.btnEndStore) {
-      this.el.btnEndStore.addEventListener('click', () => {
-        this.cb.onReturnMenu?.();
-        this.openStore();
-      });
-    }
     this.el.btnEndMenu.addEventListener('click', () => this.cb.onReturnMenu());
-
-    // Store Page Navigation, Category Tabs, House Filter & Native <dialog> Checkout
-    if (this.el.btnStoreOpen) this.el.btnStoreOpen.addEventListener('click', () => this.openStore());
-    if (this.el.btnWalletOpen) this.el.btnWalletOpen.addEventListener('click', () => this.openStore());
-    if (this.el.heroUnlockPill) this.el.heroUnlockPill.addEventListener('click', () => this.openStore({ tab: 'locked' }));
-    if (this.el.btnStoreBack) this.el.btnStoreBack.addEventListener('click', () => this.setScreen('menu'));
-    if (this.el.btnStoreVaultJump) this.el.btnStoreVaultJump.addEventListener('click', () => this.setStoreTab('vault'));
-
-    if (this.el.storeTablist) {
-      const tabs = [...this.el.storeTablist.querySelectorAll('[role="tab"]')];
-      tabs.forEach((tab, idx) => {
-        tab.addEventListener('click', () => this.setStoreTab(tab.dataset.storeTab));
-        tab.addEventListener('keydown', (e) => {
-          let targetIdx = null;
-          if (e.key === 'ArrowRight') targetIdx = (idx + 1) % tabs.length;
-          else if (e.key === 'ArrowLeft') targetIdx = (idx - 1 + tabs.length) % tabs.length;
-          else if (e.key === 'Home') targetIdx = 0;
-          else if (e.key === 'End') targetIdx = tabs.length - 1;
-          if (targetIdx !== null) {
-            e.preventDefault();
-            tabs[targetIdx].focus();
-            this.setStoreTab(tabs[targetIdx].dataset.storeTab);
-          }
-        });
-      });
-    }
-
-    if (this.el.storeHouseFilters) {
-      this.el.storeHouseFilters.querySelectorAll('.store-house-chip').forEach((chip) => {
-        chip.addEventListener('click', () => {
-          this.storeHouse = chip.dataset.house || 'all';
-          this.el.storeHouseFilters.querySelectorAll('.store-house-chip').forEach((c) => {
-            c.classList.toggle('active', c === chip);
-          });
-          this.renderStorePage();
-        });
-      });
-    }
-
-    if (this.el.btnStoreDlgClose) this.el.btnStoreDlgClose.addEventListener('click', () => this.closeStoreDialog());
-    if (this.el.btnStoreDlgConfirm) this.el.btnStoreDlgConfirm.addEventListener('click', () => this.confirmStoreDialog());
-    if (this.el.btnStoreDlgVault) {
-      this.el.btnStoreDlgVault.addEventListener('click', () => {
-        this.closeStoreDialog();
-        this.setStoreTab('vault');
-      });
-    }
-    if (this.el.storePurchaseDialog && typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
-      const dlg = this.el.storePurchaseDialog;
-      const outside = (ev) => {
-        const r = dlg.getBoundingClientRect();
-        return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-      };
-      let pressedOutside = false;
-      dlg.addEventListener('pointerdown', (ev) => { pressedOutside = outside(ev); });
-      dlg.addEventListener('pointerup', (ev) => {
-        if (pressedOutside && outside(ev)) this.closeStoreDialog();
-        pressedOutside = false;
-      });
-    }
 
     // Adventure 777-Stage Menu & Dialog Controls
     if (this.el.btnAdvResume) {
@@ -2485,29 +2064,7 @@ export class BoomHUD {
   setScreen(name) {
     const enteringGame = name === 'game' && this.el.gameView.hidden;
     this.el.menu.hidden = name !== 'menu';
-    if (this.el.storeScreen) this.el.storeScreen.hidden = name !== 'store';
     this.el.gameView.hidden = name !== 'game';
-
-    if (name !== 'store') {
-      this.closeStoreDialog();
-    }
-
-    if (name === 'store') {
-      this.refreshStoreState();
-      this.renderStorePage();
-      if (this.el.storeScreen) this.el.storeScreen.scrollTop = 0;
-      try {
-        if (window.location.hash !== '#store') {
-          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#store`);
-        }
-      } catch (_) {}
-    } else {
-      try {
-        if (window.location.hash === '#store') {
-          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-        }
-      } catch (_) {}
-    }
 
     if (name === 'game') {
       if (enteringGame) {

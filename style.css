@@ -7212,10 +7212,18 @@ dialog.aaa-controls-dialog::backdrop {
   font-size: 0.74rem;
   font-weight: 900;
   letter-spacing: 0.01em;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   box-shadow: 0 4px 14px rgba(234, 179, 8, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.74);
   transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+a.g-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
 }
 
 .aaa-store-nav-btn:hover {
@@ -7258,6 +7266,7 @@ dialog.aaa-controls-dialog::backdrop {
   color: #fef08a;
   font-size: 0.64rem;
   font-weight: 900;
+  text-decoration: none;
   cursor: pointer;
   transition: background-color 0.15s ease, transform 0.15s ease;
 }
@@ -7387,6 +7396,7 @@ dialog.aaa-controls-dialog::backdrop {
   color: #e0f2fe;
   font-size: 0.82rem;
   font-weight: 800;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
@@ -8029,10 +8039,13 @@ dialog.aaa-store-dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-.store-dlg-canvas {
+.store-dlg-canvas,
+.store-dlg-portrait {
   inline-size: 104px;
   block-size: 104px;
   border-radius: 12px;
+  object-fit: contain;
+  padding: 6px;
   background: radial-gradient(circle at 50% 52%, color-mix(in srgb, var(--house-accent, #2563eb) 36%, transparent) 0%, rgba(4, 10, 24, 0.9) 80%);
 }
 
