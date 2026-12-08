@@ -1,4 +1,4 @@
-// HOGWARTS BOOM ONLINE — Option 5A AI-Artist Sprite Atlas + Glossy 2D Cartoon Fallback (2x HiDPI, v15.0)
+// HOGWARTS BOOM ONLINE — Option 5A AI-Artist Sprite Atlas + Glossy 2D Cartoon Fallback (2x HiDPI, v17.0)
 import {
   CHARACTERS,
   CHAR_BY_ID,
@@ -9,7 +9,7 @@ import {
   TOP_PAD,
   CANVAS_W,
   CANVAS_H
-} from '../shared/catalog.mjs?v=15.1';
+} from '../shared/catalog.mjs';
 import {
   makeSpriteCanvas,
   roundRectPath,
@@ -17,11 +17,12 @@ import {
   drawGlossPill,
   shadeColor,
   mixColor
-} from './pixel-lib.js?v=15.1';
+} from './pixel-lib.js';
 import {
   assetLoader,
-  ensureAssetsLoaded
-} from './asset-loader.js?v=15.1';
+  ensureAssetsLoaded,
+  ensureCharPreview
+} from './asset-loader.js';
 
 // =========================================================================
 // 1. 2.5D GLOSSY EXTRUDED MAP TILES (40x58 Solid = 18px roof overhang, 40x48 Soft = 8px overhang)
@@ -2743,6 +2744,14 @@ export class BoomSpriteAtlas {
 
   onAssetsReady(cb) {
     return this.assets.onReady(cb);
+  }
+
+  onAssetsUpdate(cb) {
+    return this.assets.onUpdate ? this.assets.onUpdate(cb) : () => {};
+  }
+
+  ensureCharPreview(charId) {
+    return ensureCharPreview(charId);
   }
 
   getCharFallback(charId) {

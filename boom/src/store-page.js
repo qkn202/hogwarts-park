@@ -1,5 +1,5 @@
-// HOGWARTS BOOM ONLINE — Standalone Diagon Alley Store Page Controller (v16.8: Wizards · Balloon Skins · Footstep Trails · Vault)
-import { CHARACTERS, CHAR_BY_ID } from '../shared/catalog.mjs?v=15.1';
+// HOGWARTS BOOM ONLINE — Standalone Diagon Alley Store Page Controller (v17.4: Wizards · Balloon Skins · Footstep Trails · Vault · Signed Entitlements)
+import { CHARACTERS, CHAR_BY_ID } from '../shared/catalog.mjs';
 import {
   RARITY_META,
   STORE_OFFER_BY_ID,
@@ -13,19 +13,24 @@ import {
   isBalloonUnlocked,
   isTrailUnlocked,
   getOrderedRosterForDock
-} from '../shared/store-catalog.mjs?v=16.8';
+} from '../shared/store-catalog.mjs';
 import {
   loadStoreState,
+  saveStoreState,
+  reconcileServerStoreState,
   saveSelectedCharId,
   saveSelectedBalloonId,
   saveSelectedTrailId,
   buyCharacterInStore,
   buyBalloonSkinInStore,
   buyTrailSkinInStore,
-  topUpGalleonPack
-} from './store-manager.js?v=16.8';
+  topUpGalleonPack,
+  enqueueStoreSync,
+  waitForStoreSync
+} from './store-manager.js';
+import { playSharedUiChime, loadAudioPrefs, saveAudioPrefs } from './audio.js';
 
-const ASSET_VER = '15.0';
+const ASSET_VER = '17.4';
 const CLASSIC_PORTRAIT_IDS = new Set(['harry', 'hermione', 'ron', 'draco', 'luna', 'hagrid']);
 
 const ULT_ICONS = Object.freeze({
@@ -53,27 +58,12 @@ function getPortraitSrc(charId) {
 }
 
 function playSuccessChime() {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.value = freq;
-      const t = ctx.currentTime + i * 0.065;
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.exponentialRampToValueAtTime(0.11, t + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.24);
-    });
-    setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
-  } catch (_) {}
+  playSharedUiChime('store');
+}
+
+// Serialized server Store Entitlement sync (FIFO queue prevents topup->buy races & syncs F2P unlocks online!)
+function syncServerStoreEndpoint(endpoint, body = {}) {
+  return enqueueStoreSync(endpoint, body);
 }
 
 /**
@@ -435,7 +425,16 @@ function syncHeaderUI() {
     if (fLocked) fLocked.textContent = `🔒 Chưa mở (${lockedWizards})`;
     if (fOwned) fOwned.textContent = `✅ Đã sở hữu (${ownedWizards})`;
     el.statusFilters.querySelectorAll('.store-house-chip').forEach((chip) => {
-      chip.classList.toggle('active', chip.dataset.wfilter === state.wfilter);
+      const active = chip.dataset.wfilter === state.wfilter;
+      chip.classList.toggle('active', active);
+      chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+  if (el.houseFilters) {
+    el.houseFilters.querySelectorAll('.store-house-chip').forEach((chip) => {
+      const active = chip.dataset.house === state.house;
+      chip.classList.toggle('active', active);
+      chip.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
   }
 
@@ -502,7 +501,7 @@ function renderWizards() {
   for (const c of filtered) {
     const unlocked = isCharacterUnlocked(state.store, c.id);
     const equipped = unlocked && state.store.selectedCharId === c.id;
-    const offer = STORE_OFFER_BY_ID[c.id] || { price: 1000, rarity: 'epic', isStarter: false };
+    const offer = STORE_OFFER_BY_ID[c.id] || { price: 250000, rarity: 'epic', isStarter: false };
     const rarity = RARITY_META[offer.rarity] || RARITY_META.epic;
     const canAfford = balance >= offer.price;
     const ult = c.ultimate;
@@ -814,7 +813,7 @@ function openCharDialog(charId) {
         <img class="store-dlg-portrait" src="${getPortraitSrc(c.id)}" alt="${escHtml(c.name)}" width="96" height="96" />
         <div class="store-dlg-meta">
           <span class="store-rarity-badge" style="--rarity-col:${escHtml(rarity.color)}">${escHtml(rarity.label)} · ${escHtml(c.house)}</span>
-          <h2>${escHtml(c.name)}</h2>
+          <h3>${escHtml(c.name)}</h3>
           <p>${escHtml(c.perk)}</p>
         </div>
       </div>
@@ -855,7 +854,7 @@ function openBalloonDialog(skinId) {
         <canvas id="dlg-cosmetic-canvas" class="store-dlg-cosmetic-canvas" width="128" height="104" aria-hidden="true"></canvas>
         <div class="store-dlg-meta">
           <span class="store-rarity-badge" style="--rarity-col:${escHtml(rarity.color)}">${escHtml(rarity.label)} · Skin Bóng Nước</span>
-          <h2>${escHtml(skin.emoji)} ${escHtml(skin.name)}</h2>
+          <h3>${escHtml(skin.emoji)} ${escHtml(skin.name)}</h3>
           <p>${escHtml(skin.desc)}</p>
         </div>
       </div>
@@ -896,7 +895,7 @@ function openTrailDialog(trailId) {
         <canvas id="dlg-cosmetic-canvas" class="store-dlg-cosmetic-canvas" width="144" height="96" aria-hidden="true"></canvas>
         <div class="store-dlg-meta">
           <span class="store-rarity-badge" style="--rarity-col:${escHtml(rarity.color)}">${escHtml(rarity.label)} · Vệt Bước Chân</span>
-          <h2>${escHtml(trail.emoji)} ${escHtml(trail.name)}</h2>
+          <h3>${escHtml(trail.emoji)} ${escHtml(trail.name)}</h3>
           <p>${escHtml(trail.desc)}</p>
         </div>
       </div>
@@ -947,72 +946,201 @@ function openPackDialog(packId) {
   openModalDialog();
 }
 
-function confirmDialog() {
+let confirmingTx = false;
+
+async function confirmDialog() {
   const pending = state.pendingDialog;
-  if (!pending) return;
+  if (!pending || confirmingTx) return;
+  confirmingTx = true;
+  if (el.btnDlgConfirm) el.btnDlgConfirm.disabled = true;
 
-  if (pending.type === 'char') {
-    const res = buyCharacterInStore(pending.charId);
-    state.store = res.state;
-    closeDialog();
-    if (!res.ok) {
-      if (res.reason === 'insufficient_galleons') {
-        showToast(`⚠️ Thiếu ${res.missing.toLocaleString('vi-VN')} Galleon! Hãy làm Nhiệm Vụ Ngày hoặc nạp thêm tại Kho Gringotts.`, 'warn');
+  try {
+    const isStaticFallback = (srv) => srv === null || srv.status === 404 || srv.status === 405;
+    const handleServerRejection = (srv, fallbackMsg) => {
+      if (srv?.state) {
+        state.store = reconcileServerStoreState(srv.state);
+      } else {
+        state.store = loadStoreState();
       }
+      closeDialog();
       renderPage();
-      return;
-    }
-    playSuccessChime();
-    renderPage();
-    const c = CHAR_BY_ID[pending.charId];
-    showToast(`🎉 Đã mở khóa & trang bị ${c?.name || pending.charId}! Bấm "Về Sảnh Chơi" để chiến ngay.`);
-    return;
-  }
+      showToast(`⚠️ ${srv?.error || fallbackMsg}`, 'warn');
+    };
 
-  if (pending.type === 'balloon') {
-    const res = buyBalloonSkinInStore(pending.skinId);
-    state.store = res.state;
-    closeDialog();
-    if (!res.ok) {
-      if (res.reason === 'insufficient_galleons') {
-        showToast(`⚠️ Thiếu ${res.missing.toLocaleString('vi-VN')} Galleon để mở khóa Skin Bóng Nước này!`, 'warn');
+    if (pending.type === 'char') {
+      const offer = STORE_OFFER_BY_ID[pending.charId];
+      const cur = loadStoreState();
+      if (!offer || (cur.galleons || 0) < offer.price) {
+        const missing = Math.max(0, (offer?.price || 0) - (cur.galleons || 0));
+        closeDialog();
+        showToast(`⚠️ Thiếu ${missing.toLocaleString('vi-VN')} Galleon! Hãy làm Nhiệm Vụ Ngày hoặc nạp thêm tại Kho Gringotts.`, 'warn');
+        renderPage();
+        return;
       }
-      renderPage();
-      return;
-    }
-    playSuccessChime();
-    renderPage();
-    showToast(`🎈 Đã mở khóa & trang bị ${res.skin?.name || pending.skinId}! Vào trận để xem bóng & tia nổ mới!`);
-    return;
-  }
-
-  if (pending.type === 'trail') {
-    const res = buyTrailSkinInStore(pending.trailId);
-    state.store = res.state;
-    closeDialog();
-    if (!res.ok) {
-      if (res.reason === 'insufficient_galleons') {
-        showToast(`⚠️ Thiếu ${res.missing.toLocaleString('vi-VN')} Galleon để mở khóa Vệt Bước Chân này!`, 'warn');
+      const srv = await syncServerStoreEndpoint('/api/store/buy', { kind: 'char', id: pending.charId });
+      if (!isStaticFallback(srv) && !srv.ok) {
+        handleServerRejection(srv, 'Máy chủ từ chối giao dịch — số dư chưa khớp hoặc thao tác quá nhanh.');
+        return;
       }
-      renderPage();
-      return;
-    }
-    playSuccessChime();
-    renderPage();
-    showToast(`✨ Đã mở khóa & trang bị ${res.trail?.name || pending.trailId}! Bước chạy của bạn đã tỏa sáng!`);
-    return;
-  }
-
-  if (pending.type === 'pack') {
-    const res = topUpGalleonPack(pending.packId);
-    state.store = res.state;
-    closeDialog();
-    if (res.ok) {
+      if (srv?.ok && srv.state) {
+        state.store = reconcileServerStoreState(srv.state, { selectedCharId: pending.charId });
+      } else {
+        const res = buyCharacterInStore(pending.charId);
+        state.store = res.state;
+        if (!res.ok) {
+          closeDialog();
+          renderPage();
+          return;
+        }
+      }
+      closeDialog();
       playSuccessChime();
       renderPage();
-      showToast(`🪙 Đã nạp thành công +${res.added.toLocaleString('vi-VN')} Galleon vào ví Gringotts!`);
+      const c = CHAR_BY_ID[pending.charId];
+      showToast(`🎉 Đã mở khóa & trang bị ${c?.name || pending.charId}! Bấm "Về Sảnh Chơi" để chiến ngay.`);
+      return;
     }
+
+    if (pending.type === 'balloon') {
+      const skin = BALLOON_SKIN_BY_ID[pending.skinId];
+      const cur = loadStoreState();
+      if (!skin || (cur.galleons || 0) < skin.price) {
+        const missing = Math.max(0, (skin?.price || 0) - (cur.galleons || 0));
+        closeDialog();
+        showToast(`⚠️ Thiếu ${missing.toLocaleString('vi-VN')} Galleon để mở khóa Skin Bóng Nước này!`, 'warn');
+        renderPage();
+        return;
+      }
+      const srv = await syncServerStoreEndpoint('/api/store/buy', { kind: 'balloon', id: pending.skinId });
+      if (!isStaticFallback(srv) && !srv.ok) {
+        handleServerRejection(srv, 'Máy chủ từ chối mở khóa Skin Bóng Nước.');
+        return;
+      }
+      if (srv?.ok && srv.state) {
+        state.store = reconcileServerStoreState(srv.state, { selectedBalloonId: pending.skinId });
+      } else {
+        const res = buyBalloonSkinInStore(pending.skinId);
+        state.store = res.state;
+        if (!res.ok) {
+          closeDialog();
+          renderPage();
+          return;
+        }
+      }
+      closeDialog();
+      playSuccessChime();
+      renderPage();
+      showToast(`🎈 Đã mở khóa & trang bị ${skin.name}! Vào trận để xem bóng & tia nổ mới!`);
+      return;
+    }
+
+    if (pending.type === 'trail') {
+      const trail = TRAIL_SKIN_BY_ID[pending.trailId];
+      const cur = loadStoreState();
+      if (!trail || (cur.galleons || 0) < trail.price) {
+        const missing = Math.max(0, (trail?.price || 0) - (cur.galleons || 0));
+        closeDialog();
+        showToast(`⚠️ Thiếu ${missing.toLocaleString('vi-VN')} Galleon để mở khóa Vệt Bước Chân này!`, 'warn');
+        renderPage();
+        return;
+      }
+      const srv = await syncServerStoreEndpoint('/api/store/buy', { kind: 'trail', id: pending.trailId });
+      if (!isStaticFallback(srv) && !srv.ok) {
+        handleServerRejection(srv, 'Máy chủ từ chối mở khóa Vệt Bước Chân.');
+        return;
+      }
+      if (srv?.ok && srv.state) {
+        state.store = reconcileServerStoreState(srv.state, { selectedTrailId: pending.trailId });
+      } else {
+        const res = buyTrailSkinInStore(pending.trailId);
+        state.store = res.state;
+        if (!res.ok) {
+          closeDialog();
+          renderPage();
+          return;
+        }
+      }
+      closeDialog();
+      playSuccessChime();
+      renderPage();
+      showToast(`✨ Đã mở khóa & trang bị ${trail.name}! Bước chạy của bạn đã tỏa sáng!`);
+      return;
+    }
+
+    if (pending.type === 'pack') {
+      const pack = GALLEON_PACK_BY_ID[pending.packId];
+      if (!pack) return;
+      const srv = await syncServerStoreEndpoint('/api/store/topup', { packId: pending.packId });
+      if (!isStaticFallback(srv) && !srv.ok) {
+        handleServerRejection(srv, 'Máy chủ đã tắt nạp Demo hoặc bạn thao tác quá nhanh.');
+        return;
+      }
+      let added = pack.galleons;
+      if (srv?.ok && srv.state) {
+        state.store = reconcileServerStoreState(srv.state);
+        added = srv.added || pack.galleons;
+      } else {
+        const res = topUpGalleonPack(pending.packId);
+        state.store = res.state;
+        if (!res.ok) {
+          closeDialog();
+          renderPage();
+          return;
+        }
+        added = res.added;
+      }
+      closeDialog();
+      playSuccessChime();
+      renderPage();
+      showToast(`🪙 Đã nạp thành công +${added.toLocaleString('vi-VN')} Galleon vào ví Gringotts!`);
+    }
+  } finally {
+    confirmingTx = false;
+    if (el.btnDlgConfirm) el.btnDlgConfirm.disabled = false;
   }
+}
+
+// Store Topbar Mute toggle synced with hogwarts_boom_audio_v1
+const btnStoreMute = document.getElementById('btn-store-mute');
+function syncStoreMuteBtn() {
+  if (!btnStoreMute) return;
+  const prefs = loadAudioPrefs();
+  btnStoreMute.textContent = prefs.muted ? '🔇' : '🔊';
+  btnStoreMute.setAttribute('aria-pressed', prefs.muted ? 'true' : 'false');
+  const label = prefs.muted ? 'Bật âm thanh [M]' : 'Tắt âm thanh [M]';
+  btnStoreMute.title = label;
+  btnStoreMute.setAttribute('aria-label', label);
+  btnStoreMute.classList.toggle('is-muted', prefs.muted);
+}
+if (btnStoreMute) {
+  syncStoreMuteBtn();
+  const toggleStoreMute = () => {
+    const prefs = loadAudioPrefs();
+    saveAudioPrefs({ ...prefs, muted: !prefs.muted });
+    syncStoreMuteBtn();
+    if (prefs.muted) playSuccessChime();
+  };
+  btnStoreMute.addEventListener('click', toggleStoreMute);
+  // Keyboard [M] shortcut parity with Lobby & In-Game
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyM' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
+    if (document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    toggleStoreMute();
+  });
+}
+
+// Flush in-flight server storeToken sync before leaving Store page so token is never dropped!
+const btnStoreBack = document.getElementById('btn-store-back');
+if (btnStoreBack) {
+  btnStoreBack.addEventListener('click', async (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    const href = btnStoreBack.getAttribute('href') || './index.html';
+    await waitForStoreSync(1500);
+    window.location.href = href;
+  });
 }
 
 // Bind interactions
@@ -1058,7 +1186,6 @@ if (el.houseFilters) {
   el.houseFilters.querySelectorAll('.store-house-chip').forEach((chip) => {
     chip.addEventListener('click', () => {
       state.house = chip.dataset.house || 'all';
-      el.houseFilters.querySelectorAll('.store-house-chip').forEach((c) => c.classList.toggle('active', c === chip));
       renderPage();
     });
   });
@@ -1087,10 +1214,12 @@ if (el.dialog) {
 // Live sync if another tab updates wallet or unlocks
 window.addEventListener('storage', () => {
   state.store = loadStoreState();
+  syncStoreMuteBtn();
   renderPage();
 });
 window.addEventListener('pageshow', () => {
   state.store = loadStoreState();
+  syncStoreMuteBtn();
   renderPage();
 });
 
@@ -1108,6 +1237,28 @@ const params = new URLSearchParams(window.location.search);
 const initialTab = params.get('tab');
 const buyChar = params.get('buy');
 setTab(initialTab || 'wizards');
+// Always validate/refresh server storeToken on load AND reconcile UI/localStorage while preserving equipped cosmetics!
+syncServerStoreEndpoint('/api/store/session', {}).then((srv) => {
+  if (srv?.ok && srv.state) {
+    state.store = reconcileServerStoreState(srv.state);
+    renderPage();
+    if (el.dialog?.open && state.pendingDialog) {
+      const pd = state.pendingDialog;
+      if (pd.type === 'char') {
+        if (isCharacterUnlocked(state.store, pd.charId)) closeDialog();
+        else openCharDialog(pd.charId);
+      } else if (pd.type === 'balloon') {
+        if (isBalloonUnlocked(state.store, pd.skinId)) closeDialog();
+        else openBalloonDialog(pd.skinId);
+      } else if (pd.type === 'trail') {
+        if (isTrailUnlocked(state.store, pd.trailId)) closeDialog();
+        else openTrailDialog(pd.trailId);
+      } else if (pd.type === 'pack') {
+        openPackDialog(pd.packId);
+      }
+    }
+  }
+}).catch(() => {});
 if (buyChar && Object.hasOwn(CHAR_BY_ID, buyChar) && !isCharacterUnlocked(state.store, buyChar)) {
   openCharDialog(buyChar);
 }

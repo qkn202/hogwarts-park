@@ -123,7 +123,7 @@ function pad2(n) {
  * Prefers Temporal.Now.plainDateISO() when supported natively.
  */
 export function getLocalDateKey(now = null) {
-  if (typeof now === 'string' && DATE_KEY_RE.test(now)) return now;
+  if (typeof now === 'string' && isValidDateKey(now)) return now;
   if (!now && typeof globalThis.Temporal !== 'undefined' && globalThis.Temporal?.Now?.plainDateISO) {
     try {
       return globalThis.Temporal.Now.plainDateISO().toString();
@@ -284,6 +284,21 @@ export function getCheckInStatus(questState, todayKey = getLocalDateKey()) {
   }
 
   const gap = diffCalendarDays(lastClaimDate, safeToday);
+  if (gap < 0) {
+    // Clock rollback or westward travel across International Date Line:
+    // Refuse duplicate claim AND preserve the user's real streak without wiping it!
+    return {
+      canClaimToday: false,
+      claimedToday: true,
+      clockRollback: true,
+      nextDay: cycleDay >= 7 ? 1 : cycleDay + 1,
+      claimedDaysInCycle: cycleDay,
+      streak,
+      cyclesCompleted,
+      totalCheckIns,
+      todayReward: CHECKIN_REWARDS[Math.max(0, Math.min(6, cycleDay - 1))]
+    };
+  }
   if (gap === 0) {
     return {
       canClaimToday: false,
@@ -313,7 +328,7 @@ export function getCheckInStatus(questState, todayKey = getLocalDateKey()) {
     };
   }
 
-  // Missed >= 1 day (or clock moved backwards): gracefully reset to Day 1.
+  // Missed >= 1 day (gap > 1): gracefully reset to Day 1.
   return {
     canClaimToday: true,
     claimedToday: false,
@@ -331,7 +346,7 @@ export function claimDailyCheckIn(questState, todayKey = getLocalDateKey()) {
   const state = normalizeQuestState(questState, safeToday);
   const status = getCheckInStatus(state, safeToday);
   if (!status.canClaimToday) {
-    return { ok: false, reason: 'already_claimed_today', state, status };
+    return { ok: false, reason: status.clockRollback ? 'clock_rollback' : 'already_claimed_today', state, status };
   }
 
   const day = status.nextDay;

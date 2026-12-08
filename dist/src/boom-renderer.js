@@ -1,4 +1,4 @@
-// HOGWARTS BOOM ONLINE — Option 5A AI-Artist 60 FPS Renderer (Classic 15x13 + Mega 31x25 Follow-Camera, 20 Wizards, 4 Bosses, Ultimates, Parabolic Throws, Quick Emotes & Online Interpolation, v15.0)
+// HOGWARTS BOOM ONLINE — Option 5A AI-Artist 60 FPS Renderer (Classic 15x13 + Mega 31x25 Follow-Camera, 20 Wizards, 4 Bosses, Ultimates, Parabolic Throws, Quick Emotes, Replicated Cosmetics & Reduced Motion, v17.4)
 import {
   GRID_W,
   GRID_H,
@@ -6,19 +6,18 @@ import {
   MEGA_GRID_H,
   TILE_PX,
   TOP_PAD,
-  ARENA_W,
   ARENA_H,
   CANVAS_W,
   CANVAS_H,
   TILE,
   BOSS_BY_ID,
   EMOTE_BY_ID
-} from '../shared/catalog.mjs?v=15.1';
+} from '../shared/catalog.mjs';
 import {
   BALLOON_SKIN_BY_ID,
   TRAIL_SKIN_BY_ID
-} from '../shared/store-catalog.mjs?v=16.8';
-import { BoomSpriteAtlas } from './boom-sprites.js?v=16.2';
+} from '../shared/store-catalog.mjs';
+import { BoomSpriteAtlas } from './boom-sprites.js';
 import {
   SPRITE_SCALE,
   makeSpriteCanvas,
@@ -27,7 +26,7 @@ import {
   drawGlossPill,
   roundRectPath,
   parseHex
-} from './pixel-lib.js?v=15.1';
+} from './pixel-lib.js';
 
 const SPLASH_MAX_T = 0.48;
 const WET_FLOOR_DURATION = 0.75;
@@ -397,6 +396,7 @@ export class BoomRenderer {
     this.mobileZoomMode = 'zoom'; // 'zoom' (default enlarged mobile view) | 'fit' (full classic view)
     this.viewportCssW = 0;
     this.viewportCssH = 0;
+    this.canvasClientRect = null;
     this.camX = 0;
     this.camY = 0;
     this.camInitialized = false;
@@ -455,11 +455,27 @@ export class BoomRenderer {
       return sc.canvas;
     })();
 
-    // Automatically re-bake floor caches (fences, Great Hall medallion, banners) once 133 PNGs load!
-    this.atlas.onAssetsReady(() => {
+    // Automatically re-bake floor & skinned bomb caches whenever tiered PNGs finish loading!
+    const onAssetsRefreshed = () => {
       this.floorCache.clear();
+      this.skinnedBombCache.clear();
       this.flooVioletCanvas = null;
-    });
+    };
+    this.atlas.onAssetsReady(onAssetsRefreshed);
+    this.atlas.onAssetsUpdate?.(onAssetsRefreshed);
+
+    // WCAG 2.1 AA Reduced Motion listener (disables screen shake & rapid 16-18Hz flashing)
+    this.reducedMotion = false;
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+      this.reducedMotion = Boolean(mql.matches);
+      const onChange = (ev) => {
+        this.reducedMotion = Boolean(ev.matches);
+        if (this.reducedMotion) this.shake = 0;
+      };
+      if (typeof mql.addEventListener === 'function') mql.addEventListener('change', onChange);
+      else if (typeof mql.addListener === 'function') mql.addListener(onChange);
+    }
   }
 
   toggleMode() {
@@ -502,6 +518,36 @@ export class BoomRenderer {
     this.interpPlayers.clear();
   }
 
+  resetMatchFX() {
+    this.shake = 0;
+    this.particles.length = 0;
+    this.blockBreaks.length = 0;
+    this.koAnims.length = 0;
+    this.floatingTexts.length = 0;
+    this.shockwaves.length = 0;
+    this.flooVortices.length = 0;
+    this.ultEffects.length = 0;
+    this.wetTiles.clear();
+    this.playerDustTimers.clear();
+    this.playerDropTimers.clear();
+    this.bombSpawnTimers.clear();
+    this.knownBombIds.clear();
+    this.hasRenderedFrame = false;
+    this.prevPlayerTiles.clear();
+    this.winnerConfettiTimers.clear();
+    this.mountFxTimers.clear();
+    this.trailFxTimers.clear();
+    this.dartTrails.clear();
+    this.wallCrackTimers.clear();
+    this.magicPassTimers.clear();
+    this.bumperTimers.clear();
+    this.camInitialized = false;
+    this.lastCameraKey = '';
+    for (let i = 0; i < this.debris.length; i++) {
+      this.debris[i].active = false;
+    }
+  }
+
   syncOnlineInterpolation(snap, dt, isOnline) {
     if (!isOnline || !snap || snap.status === 'lobby') {
       if (this.interpPlayers.size > 0) this.interpPlayers.clear();
@@ -541,6 +587,28 @@ export class BoomRenderer {
     this.mobileZoomMode = zoomMode === 'fit' ? 'fit' : 'zoom';
     if (cssW > 0) this.viewportCssW = cssW;
     if (cssH > 0) this.viewportCssH = cssH;
+    this.refreshCanvasClientRect();
+  }
+
+  refreshCanvasClientRect() {
+    if (!this.canvas || typeof this.canvas.getBoundingClientRect !== 'function') {
+      this.canvasClientRect = null;
+      return null;
+    }
+    const r = this.canvas.getBoundingClientRect();
+    if (r && r.width > 0 && r.height > 0) {
+      this.canvasClientRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+    } else {
+      this.canvasClientRect = null;
+    }
+    return this.canvasClientRect;
+  }
+
+  getCachedCanvasRect() {
+    if (this.canvasClientRect && this.canvasClientRect.width > 0 && this.canvasClientRect.height > 0) {
+      return this.canvasClientRect;
+    }
+    return this.refreshCanvasClientRect();
   }
 
   setTouchNavVisual(visual) {
@@ -549,8 +617,9 @@ export class BoomRenderer {
 
   screenToWorld(clientX, clientY) {
     if (!this.canvas) return null;
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
+    // Pointer events occur on user input, so refreshing rect on demand stays exact without 60Hz render thrash
+    const rect = this.refreshCanvasClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
     const nx = (clientX - rect.left) / rect.width;
     const ny = (clientY - rect.top) / rect.height;
     const viewW = this.viewW || CANVAS_W;
@@ -564,8 +633,9 @@ export class BoomRenderer {
 
   clientToView(clientX, clientY) {
     if (!this.canvas) return null;
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
+    // Read ResizeObserver-cached bounding rect (ZERO getBoundingClientRect calls inside 60Hz render loop!)
+    const rect = this.getCachedCanvasRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
     const viewW = this.viewW || CANVAS_W;
     const viewH = this.viewH || CANVAS_H;
     return {
@@ -715,8 +785,9 @@ export class BoomRenderer {
   }
 
   syncRenderViewport(worldW, worldH) {
-    const liveCssW = this.canvas?.clientWidth || this.viewportCssW;
-    const liveCssH = this.canvas?.clientHeight || this.viewportCssH;
+    // Prefer ResizeObserver-cached dimensions to avoid 60Hz forced synchronous layout reads!
+    const liveCssW = this.viewportCssW || this.canvas?.clientWidth || 0;
+    const liveCssH = this.viewportCssH || this.canvas?.clientHeight || 0;
 
     if (!this.isMobileViewport || this.mobileZoomMode === 'fit' || liveCssW < 80 || liveCssH < 80) {
       this.viewW = CANVAS_W;
@@ -945,9 +1016,32 @@ export class BoomRenderer {
   /**
    * Cached offscreen source-atop tinted Balloon Skin sprite (zero ctx.filter, zero per-frame alloc!).
    */
+  resolveBalloonSkin(entity, myId) {
+    if (!entity || entity.isBossBomb || entity.isBoss) return null;
+    if (entity.balloonId !== undefined && entity.balloonId !== null) {
+      return entity.balloonId !== 'classic' ? (BALLOON_SKIN_BY_ID[entity.balloonId] || null) : null;
+    }
+    if (myId && entity.ownerId === myId && this.playerCosmetics?.balloon && this.playerCosmetics.balloon.id !== 'classic') {
+      return this.playerCosmetics.balloon;
+    }
+    return null;
+  }
+
+  resolveTrailSkin(player, myId) {
+    if (!player) return null;
+    if (player.trailId !== undefined && player.trailId !== null) {
+      return player.trailId !== 'none' ? (TRAIL_SKIN_BY_ID[player.trailId] || null) : null;
+    }
+    if (myId && player.id === myId && this.playerCosmetics?.trail && this.playerCosmetics.trail.id !== 'none') {
+      return this.playerCosmetics.trail;
+    }
+    return null;
+  }
+
   getSkinnedBombSprite(baseImg, skin) {
     if (!baseImg || !skin || skin.id === 'classic') return baseImg;
-    const cacheKey = `${skin.id}:${baseImg.naturalWidth || baseImg.width || 0}`;
+    const srcTag = baseImg.currentSrc || baseImg.src || `fallback_${baseImg.naturalWidth || baseImg.width || 0}`;
+    const cacheKey = `${skin.id}:${srcTag}`;
     const cached = this.skinnedBombCache.get(cacheKey);
     if (cached) return cached;
 
@@ -4173,7 +4267,7 @@ export class BoomRenderer {
   /**
    * Renders parabolic airborne thrown bombs (`snap.thrownBombs`) soaring OVER walls & players!
    */
-  renderThrownBombs(ctx, thrownBombs) {
+  renderThrownBombs(ctx, thrownBombs, myId = null) {
     if (!thrownBombs || !thrownBombs.length) return;
     const aiBomb = this.atlas.getAsset('bomb.water');
     const fallbackBomb = this.atlas.bombs[Math.floor(this.clock * 10) & 3];
@@ -4273,8 +4367,10 @@ export class BoomRenderer {
         ctx.stroke();
       }
 
-      if (aiBomb) {
-        ctx.drawImage(aiBomb, -19.5, -19.5, 39, 39);
+      const tbSkin = this.resolveBalloonSkin(tb, myId);
+      const drawThrownImg = tbSkin && aiBomb ? this.getSkinnedBombSprite(aiBomb, tbSkin) : aiBomb;
+      if (drawThrownImg) {
+        ctx.drawImage(drawThrownImg, -19.5, -19.5, 39, 39);
       } else {
         ctx.drawImage(fallbackBomb, -22, -22, 44, 44);
       }
@@ -5021,9 +5117,6 @@ export class BoomRenderer {
    */
   drawAllWaterSplashes(ctx, splashes, myId = null) {
     if (!splashes || !splashes.length) return;
-    const eqSkin = this.playerCosmetics?.balloon && this.playerCosmetics.balloon.id !== 'classic'
-      ? this.playerCosmetics.balloon
-      : null;
 
     const isDiagKind = (k) => (
       k === 'diag' || k === 'end_ne' || k === 'end_nw' || k === 'end_se' || k === 'end_sw'
@@ -5160,7 +5253,7 @@ export class BoomRenderer {
 
     // PASS 1A: Crisp vibrant aqua/violet/Fiendfyre/Balloon-Skin outer rim glow so foam pops sharply on both grass & cream road
     for (const m of items) {
-      const skin = (!m.sp.isBoss && !m.isDiag && eqSkin && myId && m.sp.ownerId === myId) ? eqSkin : null;
+      const skin = (!m.sp.isBoss && !m.isDiag) ? this.resolveBalloonSkin(m.sp, myId) : null;
       ctx.globalAlpha = m.alpha * 0.44;
       ctx.fillStyle = m.sp.isBoss ? '#9333ea' : (m.isDiag ? '#ea580c' : (skin ? skin.splashOuter : '#0284c7'));
       drawArmShape(m, m.halfFoam + 1.8, 1.2);
@@ -5169,7 +5262,7 @@ export class BoomRenderer {
     // PASS 1B: Crisp frothy scalloped WHITE/GOLD/SKIN FOAM silhouette along the entire water/Fiendfyre cross!
     for (const m of items) {
       const { sp, px, py, cx, cy, halfFoam, envelope } = m;
-      const skin = (!sp.isBoss && !m.isDiag && eqSkin && myId && sp.ownerId === myId) ? eqSkin : null;
+      const skin = (!sp.isBoss && !m.isDiag) ? this.resolveBalloonSkin(sp, myId) : null;
       ctx.globalAlpha = m.alpha * 0.98;
       ctx.fillStyle = m.sp.isBoss ? '#fae8ff' : (m.isDiag ? '#fef9c3' : (skin ? skin.splashFoam : '#ffffff'));
       drawArmShape(m, halfFoam, 1.0);
@@ -5217,7 +5310,7 @@ export class BoomRenderer {
         grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, halfWater + 6);
       }
 
-      const skin = (!sp.isBoss && !m.isDiag && eqSkin && myId && sp.ownerId === myId) ? eqSkin : null;
+      const skin = (!sp.isBoss && !m.isDiag) ? this.resolveBalloonSkin(sp, myId) : null;
       if (sp.isBoss) {
         grad.addColorStop(0, flash ? '#faf5ff' : '#7e22ce');
         grad.addColorStop(0.5, '#d8b4fe');
@@ -5807,9 +5900,9 @@ export class BoomRenderer {
     this.knownBombIds = activeBombIds;
     this.hasRenderedFrame = true;
 
-    // Gentle decaying micro screen-shake
+    // Gentle decaying micro screen-shake (disabled under prefers-reduced-motion)
     let sx = 0, sy = 0;
-    if (this.shake > 0.12) {
+    if (!this.reducedMotion && this.shake > 0.12) {
       sx = (Math.random() - 0.5) * this.shake * 2;
       sy = (Math.random() - 0.5) * this.shake * 2;
       this.shake *= Math.pow(0.012, dt);
@@ -6631,13 +6724,11 @@ export class BoomRenderer {
       }
 
       const aiBomb = this.atlas.getAsset(b.isBossBomb ? 'bomb.boss' : 'bomb.water');
-      const myBalloonSkin = (!b.isBossBomb && b.ownerId === myId && this.playerCosmetics?.balloon?.id !== 'classic')
-        ? this.playerCosmetics.balloon
-        : null;
+      const myBalloonSkin = this.resolveBalloonSkin(b, myId);
       const drawBombImg = myBalloonSkin && aiBomb ? this.getSkinnedBombSprite(aiBomb, myBalloonSkin) : aiBomb;
       const frame = Math.floor(this.clock * pulseSpeed + b.id) & 3;
       const fallbackBomb = b.isBossBomb ? this.atlas.bossBombs[frame] : this.atlas.bombs[frame];
-      const urgentStep = urgent ? (Math.floor(this.clock * 18) % 3) : 0;
+      const urgentStep = urgent ? (this.reducedMotion ? 1 : (Math.floor(this.clock * 18) % 3)) : 0;
 
       if (b.sliding && Math.floor(this.clock * 30 + b.id) % 3 === 0) {
         this.spawnSoftPuff(px, py + 12, 'rgba(186, 230, 253, 0.55)', 3.8, 0, -6, 0.22);
@@ -6946,10 +7037,8 @@ export class BoomRenderer {
           }
         }
 
-        // v16.8 Equipped Footstep Trail VFX for the local player!
-        const equippedTrail = (p.id === myId && this.playerCosmetics?.trail && this.playerCosmetics.trail.id !== 'none')
-          ? this.playerCosmetics.trail
-          : null;
+        // v17.0 Replicated Footstep Trail VFX for ALL wizards (local & online)!
+        const equippedTrail = this.resolveTrailSkin(p, myId);
         if (equippedTrail && p.moving) {
           const lastTr = this.trailFxTimers.get(p.id) || 0;
           if (this.clock - lastTr >= (equippedTrail.interval || 0.09)) {
@@ -6999,7 +7088,12 @@ export class BoomRenderer {
       drawList.push({
         sortY: py + 13,
         draw: () => {
-          if (p.invulnTimer > 0 && Math.floor(this.clock * 16) % 2 === 0) return;
+          if (p.invulnTimer > 0 && !this.reducedMotion && Math.floor(this.clock * 16) % 2 === 0) return;
+          const invulnAlphaApplied = Boolean(p.invulnTimer > 0 && this.reducedMotion);
+          if (invulnAlphaApplied) {
+            ctx.save();
+            ctx.globalAlpha *= 0.62;
+          }
 
           const slot = p.slot || 0;
           const stepPhase = (p.walkPhase || 0) * 0.85;
@@ -7041,7 +7135,7 @@ export class BoomRenderer {
             ctx.restore();
 
             const isWarning = p.trapTimer < 1.8;
-            const urgent = isWarning && Math.floor(this.clock * 12) % 2 === 0;
+            const urgent = isWarning && (this.reducedMotion || Math.floor(this.clock * 12) % 2 === 0);
             const ratio = Math.max(0, Math.min(1, p.trapTimer / 5.0));
             this.drawCrystalBubbleTrap(ctx, bCx, bCy, 28, urgent, ratio, isWarning);
             const trappedInView =
@@ -7055,6 +7149,7 @@ export class BoomRenderer {
             if (p.emoteId && p.emoteTimer > 0) {
               emoteList.push(() => this.drawEmoteBubble(ctx, p, bCx, bCy - 33));
             }
+            if (invulnAlphaApplied) ctx.restore();
             return;
           }
 
@@ -7343,6 +7438,7 @@ export class BoomRenderer {
           if (p.emoteId && p.emoteTimer > 0) {
             emoteList.push(() => this.drawEmoteBubble(ctx, p, riderPx, drawFeetY - arrowOffsetH - 12));
           }
+          if (invulnAlphaApplied) ctx.restore();
         }
       });
     }
@@ -7648,7 +7744,7 @@ export class BoomRenderer {
     for (const drawLabel of nameplateList) drawLabel();
 
     // 5f. Airborne Parabolic Thrown Bombs (drawn ABOVE walls & players!)
-    this.renderThrownBombs(ctx, snap.thrownBombs);
+    this.renderThrownBombs(ctx, snap.thrownBombs, myId);
 
     // 5g. Quick Emote Speech Bubbles (drawn cleanly ABOVE walls & entities!)
     for (const drawEmote of emoteList) drawEmote();

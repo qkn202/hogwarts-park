@@ -29,6 +29,30 @@ import {
   applyAdventurePlayerLoadout
 } from './adventure-data.mjs';
 import { getAdventureStage } from './adventure-stages.mjs';
+import {
+  BALLOON_SKIN_BY_ID,
+  TRAIL_SKIN_BY_ID,
+  DEFAULT_BALLOON_ID,
+  DEFAULT_TRAIL_ID
+} from './store-catalog.mjs';
+
+function normalizeBalloonId(raw) {
+  return (typeof raw === 'string' && Object.hasOwn(BALLOON_SKIN_BY_ID, raw)) ? raw : DEFAULT_BALLOON_ID;
+}
+
+function normalizeTrailId(raw) {
+  return (typeof raw === 'string' && Object.hasOwn(TRAIL_SKIN_BY_ID, raw)) ? raw : DEFAULT_TRAIL_ID;
+}
+
+function hasLivingTotemAt(room, tx, ty) {
+  const totems = room?.adventure?.totems;
+  if (!totems || !totems.length) return false;
+  for (let i = 0; i < totems.length; i++) {
+    const tm = totems[i];
+    if (tm.alive && tm.x === tx && tm.y === ty) return true;
+  }
+  return false;
+}
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -304,6 +328,8 @@ export function addLobbyPlayer(room, player) {
     token: player.token || '',
     name: String(player.name || fallback.shortName).trim().slice(0, 18) || fallback.shortName,
     charId,
+    balloonId: normalizeBalloonId(player.balloonId),
+    trailId: normalizeTrailId(player.trailId),
     team: (player.team === 0 || player.team === 1) ? player.team : (room.lobbyPlayers.length % 2),
     isBot: Boolean(player.isBot),
     connected: player.isBot ? true : !room.online,
@@ -315,12 +341,16 @@ export function addLobbyPlayer(room, player) {
   return entry;
 }
 
-export function setLobbyPlayerChoice(room, playerId, charId, name, team) {
+export function setLobbyPlayerChoice(room, playerId, charId, name, team, cosmetics = null) {
   const p = room.lobbyPlayers.find((q) => q.id === playerId);
   if (!p) return false;
   if (typeof charId === 'string' && Object.hasOwn(CHAR_BY_ID, charId)) p.charId = charId;
   if (typeof name === 'string' && name.trim()) p.name = name.trim().slice(0, 18);
   if (team === 0 || team === 1) p.team = team;
+  if (cosmetics && typeof cosmetics === 'object') {
+    if (typeof cosmetics.balloonId === 'string') p.balloonId = normalizeBalloonId(cosmetics.balloonId);
+    if (typeof cosmetics.trailId === 'string') p.trailId = normalizeTrailId(cosmetics.trailId);
+  }
   return true;
 }
 
@@ -347,6 +377,8 @@ function createMatchPlayer(entry, slot, layout, mode) {
     id: entry.id,
     name: entry.name || def.shortName,
     charId: def.id,
+    balloonId: normalizeBalloonId(entry.balloonId),
+    trailId: normalizeTrailId(entry.trailId),
     slot,
     team,
     isBot: Boolean(entry.isBot),
@@ -363,6 +395,7 @@ function createMatchPlayer(entry, slot, layout, mode) {
     invulnTimer: 0,
     flooCooldown: 0,
     bombCooldown: 0,
+    throwCooldown: 0,
     dartCooldown: 0,
     // Stats (classic Boom Online progression + v15.0 items & ultimates)
     maxBombs: def.start.bombs,
@@ -585,6 +618,7 @@ export function startMatch(room, opts = {}) {
 
     room.grid = new Uint8Array(stageDef.baseGrid);
     if (room._scratch) room._scratch.wallHitTick.fill(0);
+    room.tickCount = 0;
     room.bombs = [];
     room.thrownBombs = [];
     room.splashes = [];
@@ -779,6 +813,7 @@ export function startMatch(room, opts = {}) {
   room.phaseTimer = 2.6;
   room.timeLeft = room.mode === 'royale' ? ROYALE_DURATION : (layout.isMega ? ROYALE_DURATION : ROUND_DURATION);
   room.matchTime = 0;
+  room.tickCount = 0;
   pushEvent(room, { kind: 'countdown', value: 3 });
   return room;
 }
@@ -838,7 +873,7 @@ function tryKickBomb(room, player, dx, dy) {
   // Check next tile in kick direction is clear
   const nextTx = targetTx + dx;
   const nextTy = targetTy + dy;
-  if (isSolidTile(tileAt(room.grid, nextTx, nextTy, room.gridW, room.gridH)) || bombAtTile(room, nextTx, nextTy)) return false;
+  if (isSolidTile(tileAt(room.grid, nextTx, nextTy, room.gridW, room.gridH)) || hasLivingTotemAt(room, nextTx, nextTy) || bombAtTile(room, nextTx, nextTy)) return false;
   b.vx = dx * 9.5;
   b.vy = dy * 9.5;
   pushEvent(room, { kind: 'kick_bomb', x: b.x, y: b.y, id: player.id });
@@ -987,13 +1022,18 @@ export function placeBomb(room, p) {
   for (let i = 0; i < room.bombs.length; i++) {
     if (room.bombs[i].ownerId === p.id) activeCount++;
   }
+  if (room.thrownBombs && room.thrownBombs.length) {
+    for (let i = 0; i < room.thrownBombs.length; i++) {
+      if (room.thrownBombs[i].ownerId === p.id) activeCount++;
+    }
+  }
   if (activeCount >= p.maxBombs) return false;
 
   const tx = Math.floor(p.x);
   const ty = Math.floor(p.y);
   if (!inBounds(tx, ty, room.gridW, room.gridH)) return false;
   const t = tileAt(room.grid, tx, ty, room.gridW, room.gridH);
-  if (isSolidTile(t)) return false;
+  if (isSolidTile(t) || hasLivingTotemAt(room, tx, ty)) return false;
   if (bombAtTile(room, tx, ty)) return false;
 
   const passIds = grantOverlapPassIds(room, tx + 0.5, ty + 0.5);
@@ -1004,6 +1044,7 @@ export function placeBomb(room, p) {
     id: room.nextId++,
     ownerId: p.id,
     ownerCharId: p.charId,
+    balloonId: normalizeBalloonId(p.balloonId),
     team: p.team,
     x: tx + 0.5,
     y: ty + 0.5,
@@ -1044,6 +1085,7 @@ function launchThrownBomb(room, thrower, bombObj, fromTx, fromTy) {
     id: bombObj.id,
     ownerId: bombObj.ownerId,
     ownerCharId: bombObj.ownerCharId || thrower.charId,
+    balloonId: normalizeBalloonId(bombObj.balloonId || thrower.balloonId),
     team: bombObj.team,
     fromX,
     fromY,
@@ -1061,12 +1103,13 @@ function launchThrownBomb(room, thrower, bombObj, fromTx, fromTy) {
     throwerId: thrower.id,
     throwerTeam: thrower.team
   });
+  thrower.throwCooldown = 0.18;
   pushEvent(room, { kind: 'throw_bomb', id: thrower.id, fromX, fromY, toX, toY });
   return true;
 }
 
 function tryThrowBomb(room, p, feetOnlyWithAge = false) {
-  if (p.status !== 'alive' || p.stunTimer > 0 || !p.canThrow) return false;
+  if (p.status !== 'alive' || p.stunTimer > 0 || !p.canThrow || p.throwCooldown > 0) return false;
   const px = Math.floor(p.x);
   const py = Math.floor(p.y);
   const feetBomb = bombAtTile(room, px, py);
@@ -1118,7 +1161,7 @@ export function castUltimate(room, p) {
     for (const dist of [4, 3]) {
       const tx = px + dObj.dx * dist;
       const ty = py + dObj.dy * dist;
-      if (inBounds(tx, ty, gw, gh) && !isSolidTile(tileAt(room.grid, tx, ty, gw, gh))) {
+      if (inBounds(tx, ty, gw, gh) && !isSolidTile(tileAt(room.grid, tx, ty, gw, gh)) && !hasLivingTotemAt(room, tx, ty)) {
         destTx = tx;
         destTy = ty;
         break;
@@ -1134,7 +1177,7 @@ export function castUltimate(room, p) {
           const tx = px + dx;
           const ty = py + dy;
           if (!inBounds(tx, ty, gw, gh)) continue;
-          if (isSolidTile(tileAt(room.grid, tx, ty, gw, gh))) continue;
+          if (isSolidTile(tileAt(room.grid, tx, ty, gw, gh)) || hasLivingTotemAt(room, tx, ty)) continue;
           const forwardDot = (dx * dObj.dx + dy * dObj.dy) / (dist || 1);
           const score = dist - forwardDot * 0.25;
           if (score < bestScore) {
@@ -1223,11 +1266,12 @@ export function castUltimate(room, p) {
     if (existing && existing.ownerId === p.id) {
       existing.diagBlast = true;
       existing.power = Math.min(maxPower + 2, existing.power + 2);
-    } else if (!existing && inBounds(px, py, gw, gh) && !isSolidTile(tileAt(room.grid, px, py, gw, gh))) {
+    } else if (!existing && inBounds(px, py, gw, gh) && !isSolidTile(tileAt(room.grid, px, py, gw, gh)) && !hasLivingTotemAt(room, px, py)) {
       const bomb = {
         id: room.nextId++,
         ownerId: p.id,
         ownerCharId: p.charId,
+        balloonId: normalizeBalloonId(p.balloonId),
         team: p.team,
         x: px + 0.5,
         y: py + 0.5,
@@ -1251,11 +1295,12 @@ export function castUltimate(room, p) {
       for (let di = 0; di < 4; di++) {
         const tx = px + DIRS[di].dx;
         const ty = py + DIRS[di].dy;
-        if (!inBounds(tx, ty, gw, gh) || isSolidTile(tileAt(room.grid, tx, ty, gw, gh)) || bombAtTile(room, tx, ty)) continue;
+        if (!inBounds(tx, ty, gw, gh) || isSolidTile(tileAt(room.grid, tx, ty, gw, gh)) || hasLivingTotemAt(room, tx, ty) || bombAtTile(room, tx, ty)) continue;
         room.bombs.push({
           id: room.nextId++,
           ownerId: p.id,
           ownerCharId: p.charId,
+          balloonId: normalizeBalloonId(p.balloonId),
           team: p.team,
           x: tx + 0.5,
           y: ty + 0.5,
@@ -1359,14 +1404,20 @@ function dropLootOnKO(room, victim) {
   }
   if (!candidates.length) return 0;
 
-  // Deterministic Fisher-Yates shuffle on pool, prefer closer tiles with slight RNG variation
+  // Deterministic Fisher-Yates shuffle on BOTH pool and candidates, then stable sort by distance (100% transitive!)
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(room.rng() * (i + 1));
     const tmp = pool[i];
     pool[i] = pool[j];
     pool[j] = tmp;
   }
-  candidates.sort((a, b) => (a.dist - b.dist) || (room.rng() - 0.5));
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(room.rng() * (i + 1));
+    const tmp = candidates[i];
+    candidates[i] = candidates[j];
+    candidates[j] = tmp;
+  }
+  candidates.sort((a, b) => a.dist - b.dist);
 
   const dropCount = Math.min(3, pool.length, candidates.length);
   for (let i = 0; i < dropCount; i++) {
@@ -1387,6 +1438,8 @@ function dropLootOnKO(room, victim) {
 
 function recordPlayerKO(room, victim, killer = null) {
   victim.status = 'dead';
+  const stillAlive = room.players.filter((p) => p.status !== 'dead').length;
+  victim.elimRank = stillAlive + 1;
   victim.trapTimer = 0;
   victim.trappedBy = null;
   victim.trappedByName = null;
@@ -1481,6 +1534,7 @@ function propagateBlast(room, cx, cy, power, meta, visitedBarrels) {
     kind: 'center',
     timer: SPLASH_DURATION,
     ownerId: meta.ownerId,
+    balloonId: meta.balloonId || DEFAULT_BALLOON_ID,
     team: meta.team,
     isBoss: meta.isBoss
   }];
@@ -1515,6 +1569,7 @@ function propagateBlast(room, cx, cy, power, meta, visitedBarrels) {
           kind: endKind,
           timer: SPLASH_DURATION,
           ownerId: meta.ownerId,
+          balloonId: meta.balloonId || DEFAULT_BALLOON_ID,
           team: meta.team,
           isBoss: meta.isBoss
         });
@@ -1538,6 +1593,7 @@ function propagateBlast(room, cx, cy, power, meta, visitedBarrels) {
           kind: endKind,
           timer: SPLASH_DURATION,
           ownerId: meta.ownerId,
+          balloonId: meta.balloonId || DEFAULT_BALLOON_ID,
           team: meta.team,
           isBoss: meta.isBoss
         });
@@ -1576,6 +1632,7 @@ function propagateBlast(room, cx, cy, power, meta, visitedBarrels) {
           kind: endKind,
           timer: SPLASH_DURATION,
           ownerId: meta.ownerId,
+          balloonId: meta.balloonId || DEFAULT_BALLOON_ID,
           team: meta.team,
           isBoss: meta.isBoss
         });
@@ -1589,7 +1646,7 @@ function propagateBlast(room, cx, cy, power, meta, visitedBarrels) {
         const kind = isEnd ? endKind : midKind;
         newSplashes.push({
           x: tx, y: ty, kind, timer: SPLASH_DURATION,
-          ownerId: meta.ownerId, team: meta.team, isBoss: meta.isBoss
+          ownerId: meta.ownerId, balloonId: meta.balloonId || DEFAULT_BALLOON_ID, team: meta.team, isBoss: meta.isBoss
         });
         continue;
       }
@@ -1634,6 +1691,7 @@ function propagateBlast(room, cx, cy, power, meta, visitedBarrels) {
           kind: endKind,
           timer: SPLASH_DURATION,
           ownerId: meta.ownerId,
+          balloonId: meta.balloonId || DEFAULT_BALLOON_ID,
           team: meta.team,
           isBoss: meta.isBoss
         });
@@ -1650,7 +1708,7 @@ function propagateBlast(room, cx, cy, power, meta, visitedBarrels) {
       const kind = isEnd ? endKind : midKind;
       newSplashes.push({
         x: tx, y: ty, kind, timer: SPLASH_DURATION,
-        ownerId: meta.ownerId, team: meta.team, isBoss: meta.isBoss
+        ownerId: meta.ownerId, balloonId: meta.balloonId || DEFAULT_BALLOON_ID, team: meta.team, isBoss: meta.isBoss
       });
 
       // Chain-detonate any waiting bomb touched by splash!
@@ -1682,6 +1740,7 @@ function detonateBomb(room, bomb, visitedBarrels = new Set()) {
   const owner = room.players.find((q) => q.id === bomb.ownerId) || null;
   const meta = {
     ownerId: bomb.ownerId,
+    balloonId: normalizeBalloonId(bomb.balloonId || owner?.balloonId),
     team: bomb.team,
     isBoss: bomb.isBossBomb,
     diagBlast: Boolean(bomb.diagBlast),
@@ -1747,6 +1806,8 @@ function applySplashHitToPlayer(room, p, source = null) {
   const attacker = source && !source.isBoss && source.ownerId && source.ownerId !== p.id
     ? room.players.find((q) => q.id === source.ownerId)
     : null;
+  const isHostileTrap = Boolean(source?.isBoss || (attacker && attacker.team !== p.team));
+  p.trappedByHostile = isHostileTrap;
   if (attacker && attacker.team !== p.team) {
     p.trappedBy = attacker.id;
     p.trappedByName = attacker.name;
@@ -2520,6 +2581,7 @@ function updateThrownBombs(room, dt) {
     const isOpenForBomb = (tx, ty) =>
       inBounds(tx, ty, gw, gh) &&
       !isSolidTile(tileAt(room.grid, tx, ty, gw, gh)) &&
+      !hasLivingTotemAt(room, tx, ty) &&
       !bombAtTile(room, tx, ty);
 
     // Bounce forward up to 4 times if landing tile is blocked by wall or another bomb
@@ -2561,6 +2623,7 @@ function updateThrownBombs(room, dt) {
           // Extreme fallback (completely packed Sudden Death): detonate immediately
           propagateBlast(room, lx, ly, tb.power, {
             ownerId: tb.ownerId,
+            balloonId: normalizeBalloonId(tb.balloonId),
             team: tb.team,
             isBoss: tb.isBossBomb,
             diagBlast: tb.diagBlast,
@@ -2600,6 +2663,7 @@ function updateThrownBombs(room, dt) {
       id: tb.id,
       ownerId: tb.ownerId,
       ownerCharId: tb.ownerCharId,
+      balloonId: normalizeBalloonId(tb.balloonId),
       team: tb.team,
       x: landX,
       y: landY,
@@ -2764,6 +2828,18 @@ function fireHorntailFlameLanes(room, b, lanes) {
       if (t === TILE.SOFT || t === TILE.SOFT_ALT || t === TILE.BUSH) {
         room.grid[idx] = TILE.EMPTY;
         pushEvent(room, { kind: 'block_break', x: tx + 0.5, y: ty + 0.5, tx, ty, tile: t });
+      } else if (t === TILE.REINFORCED) {
+        const wallHitTick = room._scratch ? room._scratch.wallHitTick : null;
+        room.grid[idx] = TILE.REINFORCED_CRACKED;
+        if (wallHitTick) wallHitTick[idx] = room.tickCount;
+        pushEvent(room, { kind: 'wall_crack', type: 'wall_crack', x: tx + 0.5, y: ty + 0.5, tx, ty });
+        continue;
+      } else if (t === TILE.REINFORCED_CRACKED) {
+        const wallHitTick = room._scratch ? room._scratch.wallHitTick : null;
+        if (wallHitTick && wallHitTick[idx] === room.tickCount) continue;
+        room.grid[idx] = TILE.EMPTY;
+        pushEvent(room, { kind: 'block_break', type: 'break_block', x: tx + 0.5, y: ty + 0.5, tx, ty, tile: TILE.REINFORCED_CRACKED });
+        dropItemAt(room, tx, ty);
       } else if (t === TILE.ICE_WALL) {
         room.grid[idx] = TILE.ICE_FLOOR;
         pushEvent(room, { kind: 'ice_melt', type: 'ice_melt', x: tx + 0.5, y: ty + 0.5, tx, ty, tile: t });
@@ -2801,6 +2877,7 @@ function fireHorntailFlameLanes(room, b, lanes) {
     if (tx <= 1 || tx >= gw - 2 || ty <= 1 || ty >= gh - 2) continue;
     if (room.grid[ty * gw + tx] !== TILE.EMPTY) continue;
     if (bombAtTile(room, tx, ty)) continue;
+    if (room.adventure?.totems?.some((tm) => tm.alive && tm.x === tx && tm.y === ty)) continue;
     if (Math.hypot((tx + 0.5) - b.x, (ty + 0.5) - b.y) < b.radius + 0.6) continue;
     const playerNear = room.players.some(
       (p) => p.status !== 'dead' && Math.hypot(p.x - (tx + 0.5), p.y - (ty + 0.5)) < 1.25
@@ -2853,13 +2930,14 @@ function updateBoss(room, dt) {
   if (b.hitCooldown > 0) b.hitCooldown = Math.max(0, b.hitCooldown - dt);
   if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
 
-  // Trigger Phase 2 transition once when HP drops <= 50%
-  if (b.phase === 1 && b.hp > 0 && b.hp <= b.maxHp * 0.5) {
+  // Trigger Phase 2 transition once when HP drops <= 50% (consistent integer threshold for odd/even HP!)
+  const phase2Hp = Math.floor(b.maxHp * 0.5);
+  if (b.phase === 1 && b.hp > 0 && b.hp <= phase2Hp) {
     b.phase = 2;
     b.enraged = true;
     pushEvent(room, { kind: 'boss_phase2', bossId: b.bossId, name: b.name, x: b.x, y: b.y });
   } else {
-    b.enraged = b.phase === 2 || b.hp <= Math.ceil(b.maxHp * 0.5);
+    b.enraged = b.phase === 2 || (b.hp > 0 && b.hp <= phase2Hp);
   }
 
   // Handle active special telegraph countdown (Dementor blink, Horntail flame lanes, Voldemort Avada cross)
@@ -3008,12 +3086,12 @@ function updateBoss(room, dt) {
           const attacker = room.players.find((q) => q.id === sp.ownerId);
           if (attacker) attacker.bossDamage += 1;
         }
-        pushEvent(room, { kind: 'boss_hit', x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, bossId: b.bossId });
+        pushEvent(room, { kind: 'boss_hit', ownerId: sp.ownerId || null, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, bossId: b.bossId });
         if (b.hp <= 0) {
           b.alive = false;
           b.telegraphData = null;
           pushEvent(room, { kind: 'boss_defeated', x: b.x, y: b.y, bossId: b.bossId, name: b.name });
-        } else if (b.phase === 1 && b.hp <= b.maxHp * 0.5) {
+        } else if (b.phase === 1 && b.hp <= phase2Hp) {
           b.phase = 2;
           b.enraged = true;
           pushEvent(room, { kind: 'boss_phase2', bossId: b.bossId, name: b.name, x: b.x, y: b.y });
@@ -3028,7 +3106,7 @@ function updateBoss(room, dt) {
     for (const p of room.players) {
       if (p.status !== 'alive') continue;
       if (Math.hypot(p.x - b.x, p.y - b.y) < b.radius + 0.15) {
-        applySplashHitToPlayer(room, p, room.mode === 'adventure' ? 'contact' : null);
+        applySplashHitToPlayer(room, p, room.mode === 'adventure' ? 'contact' : { isBoss: true });
       }
     }
   }
@@ -3395,7 +3473,12 @@ function updateAdventure(room, dt, danger) {
             for (let di = 0; di < 4; di++) {
               const sx = btx + DIRS[di].dx;
               const sy = bty + DIRS[di].dy;
-              if (inBounds(sx, sy, gw, gh) && !isSolidTile(tileAt(room.grid, sx, sy, gw, gh))) {
+              if (
+                inBounds(sx, sy, gw, gh) &&
+                !isSolidTile(tileAt(room.grid, sx, sy, gw, gh)) &&
+                !(adv.totems && adv.totems.some((tm) => tm.alive && tm.x === sx && tm.y === sy)) &&
+                (!player || Math.hypot(player.x - (sx + 0.5), player.y - (sy + 0.5)) >= 2.2)
+              ) {
                 adv.monsters.push(createAdventureMonster(room, { kind: 'pixie', x: sx, y: sy, hp: 1, speed: 2.5 }));
                 break;
               }
@@ -3452,7 +3535,12 @@ function updateAdventure(room, dt, danger) {
         for (let di = 0; di < 4; di++) {
           const sx = tm.x + DIRS[di].dx;
           const sy = tm.y + DIRS[di].dy;
-          if (inBounds(sx, sy, gw, gh) && !isSolidTile(tileAt(room.grid, sx, sy, gw, gh))) {
+          if (
+            inBounds(sx, sy, gw, gh) &&
+            !isSolidTile(tileAt(room.grid, sx, sy, gw, gh)) &&
+            !(adv.totems && adv.totems.some((t2) => t2.alive && t2.x === sx && t2.y === sy)) &&
+            (!player || Math.hypot(player.x - (sx + 0.5), player.y - (sy + 0.5)) >= 2.2)
+          ) {
             const spawnKind = room.rng() < 0.6 ? 'pixie' : 'spider';
             adv.monsters.push(createAdventureMonster(room, { kind: spawnKind, x: sx, y: sy, hp: 1, speed: 2.4 }));
             pushEvent(room, { kind: 'wave_spawn', x: sx + 0.5, y: sy + 0.5 });
@@ -3491,17 +3579,34 @@ function updateAdventure(room, dt, danger) {
         const nextWaveSpecs = adv.waves.queue.shift();
         adv.waves.current += 1;
         for (const spec of nextWaveSpecs) {
-          // Pick an open tile at distance >= 5 from player
-          let sx = gw - 1;
-          let sy = gh - 1;
+          // Pick an open tile at distance >= 4.5 from player; fallback picks the FARTHEST open tile from player!
+          let sx = -1;
+          let sy = -1;
           for (let tries = 0; tries < 40; tries++) {
             const cx = Math.floor(room.rng() * gw);
             const cy = Math.floor(room.rng() * gh);
             if (isSolidTile(tileAt(room.grid, cx, cy, gw, gh))) continue;
+            if (adv.totems && adv.totems.some((t2) => t2.alive && t2.x === cx && t2.y === cy)) continue;
             if (player && Math.hypot(player.x - (cx + 0.5), player.y - (cy + 0.5)) < 4.5) continue;
             sx = cx;
             sy = cy;
             break;
+          }
+          if (sx < 0) {
+            let bestDist = -1;
+            for (let cy = 0; cy < gh; cy++) {
+              for (let cx = 0; cx < gw; cx++) {
+                if (isSolidTile(tileAt(room.grid, cx, cy, gw, gh))) continue;
+                if (adv.totems && adv.totems.some((t2) => t2.alive && t2.x === cx && t2.y === cy)) continue;
+                const d = player ? Math.hypot(player.x - (cx + 0.5), player.y - (cy + 0.5)) : 10;
+                if (d > bestDist) {
+                  bestDist = d;
+                  sx = cx;
+                  sy = cy;
+                }
+              }
+            }
+            if (sx < 0) { sx = gw - 1; sy = gh - 1; }
           }
           adv.monsters.push(createAdventureMonster(room, { ...spec, x: sx, y: sy }));
         }
@@ -3639,6 +3744,10 @@ function checkWinCondition(room) {
       room.status = 'finished';
       room.winnerTeam = 0;
       room.winnerText = `🏆 CHIẾN THẮNG! ĐÃ HẠ GỤC TRÙM ${bossTitle}!`;
+      for (const lp of room.lobbyPlayers) {
+        const mp = room.players.find((q) => q.id === lp.id);
+        if (mp && mp.team === 0) lp.wins = (lp.wins || 0) + 1;
+      }
       pushEvent(room, { kind: 'match_end', winnerText: room.winnerText });
       return;
     }
@@ -3673,7 +3782,7 @@ function checkWinCondition(room) {
       }
     } else {
       room.winnerTeam = null;
-      room.winnerText = '⚖️ HÒA TRẬN — HẾT GIỜ!';
+      room.winnerText = room.timeLeft <= 0 ? '⚖️ HÒA TRẬN — HẾT GIỜ!' : '⚖️ HÒA TRẬN — CẢ HAI CÙNG BỤP!';
     }
     pushEvent(room, { kind: 'match_end', winnerText: room.winnerText });
   }
@@ -3711,6 +3820,7 @@ export function tick(room, dt = DT) {
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (p.flooCooldown > 0) p.flooCooldown = Math.max(0, p.flooCooldown - dt);
     if (p.bombCooldown > 0) p.bombCooldown = Math.max(0, p.bombCooldown - dt);
+    if (p.throwCooldown > 0) p.throwCooldown = Math.max(0, p.throwCooldown - dt);
     if (p.dartCooldown > 0) p.dartCooldown = Math.max(0, p.dartCooldown - dt);
     if (p.ultCd > 0) p.ultCd = Math.max(0, p.ultCd - dt);
     if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - dt);
@@ -3851,12 +3961,14 @@ export function tick(room, dt = DT) {
       if (other.id === trapped.id || other.status !== 'alive') continue;
       if (Math.hypot(other.x - trapped.x, other.y - trapped.y) < 0.72) {
         if (other.team === trapped.team) {
+          const creditRescue = trapped.trappedByHostile !== false;
           trapped.status = 'alive';
           trapped.trapTimer = 0;
           trapped.trappedBy = null;
           trapped.trappedByName = null;
+          trapped.trappedByHostile = undefined;
           trapped.invulnTimer = 1.25;
-          other.rescues += 1;
+          if (creditRescue) other.rescues += 1;
           pushEvent(room, { kind: 'rescue', x: trapped.x, y: trapped.y, savedId: trapped.id, saverName: other.name, savedName: trapped.name });
         } else {
           recordPlayerKO(room, trapped, other);
@@ -3914,7 +4026,7 @@ export function tick(room, dt = DT) {
         const aheadTx = Math.floor(nx + Math.sign(b.vx) * 0.45);
         const aheadTy = Math.floor(ny + Math.sign(b.vy) * 0.45);
         const aheadTile = tileAt(room.grid, aheadTx, aheadTy, gw, gh);
-        const hitWall = isSolidTile(aheadTile);
+        const hitWall = isSolidTile(aheadTile) || hasLivingTotemAt(room, aheadTx, aheadTy);
         const hitOtherBomb = room.bombs.some((o) => o !== b && Math.hypot(o.x - nx, o.y - ny) < 0.85);
         const hitPlayer = room.players.some((p) => p.status !== 'dead' && !b.passIds.has(p.id) && Math.hypot(p.x - nx, p.y - ny) < 0.72);
         const hitBoss = room.boss && room.boss.alive && Math.hypot(room.boss.x - nx, room.boss.y - ny) < room.boss.radius + 0.35;
@@ -4046,7 +4158,7 @@ export function tick(room, dt = DT) {
         b.hitFlash = 0.35;
         const dartOwner = room.players.find((q) => q.id === d.ownerId);
         if (dartOwner) dartOwner.bossDamage += 1;
-        pushEvent(room, { kind: 'boss_hit', x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, bossId: b.bossId });
+        pushEvent(room, { kind: 'boss_hit', ownerId: d.ownerId || null, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, bossId: b.bossId });
         if (b.hp <= 0) {
           b.alive = false;
           b.telegraphData = null;
@@ -4059,6 +4171,7 @@ export function tick(room, dt = DT) {
       for (const p of room.players) {
         if (p.id === d.ownerId || p.status === 'dead') continue;
         if (Math.hypot(p.x - d.x, p.y - d.y) < 0.6) {
+          if (p.status !== 'trapped') continue;
           if (p.team !== d.team && p.shieldCharges > 0 && p.invulnTimer <= 0) {
             p.shieldCharges -= 1;
             p.invulnTimer = 0.65;
@@ -4066,11 +4179,11 @@ export function tick(room, dt = DT) {
             remove = true;
             break;
           }
-          if (p.status !== 'trapped') continue;
           if (p.team === d.team) {
-            p.status = 'alive'; p.trapTimer = 0; p.trappedBy = null; p.trappedByName = null; p.invulnTimer = 1.25;
+            const creditRescue = p.trappedByHostile !== false;
+            p.status = 'alive'; p.trapTimer = 0; p.trappedBy = null; p.trappedByName = null; p.trappedByHostile = undefined; p.invulnTimer = 1.25;
             const rescuer = room.players.find((q) => q.id === d.ownerId);
-            if (rescuer) rescuer.rescues += 1;
+            if (rescuer && creditRescue) rescuer.rescues += 1;
             pushEvent(room, { kind: 'rescue', x: p.x, y: p.y, savedId: p.id, savedName: p.name });
           } else {
             const owner = room.players.find((q) => q.id === d.ownerId);
@@ -4107,9 +4220,9 @@ export function tick(room, dt = DT) {
   checkWinCondition(room);
 }
 
-export function getSnapshot(room, flushEvents = false) {
+export function getSnapshot(room, flushEvents = false, { omitEvents = false } = {}) {
   const map = MAPS[room.mapIndex];
-  const events = room.events;
+  const events = omitEvents ? [] : room.events;
   if (flushEvents) room.events = [];
   const gridW = room.gridW || GRID_W;
   const gridH = room.gridH || GRID_H;
@@ -4143,6 +4256,8 @@ export function getSnapshot(room, flushEvents = false) {
       id: p.id,
       name: p.name,
       charId: p.charId,
+      balloonId: normalizeBalloonId(p.balloonId),
+      trailId: normalizeTrailId(p.trailId),
       team: p.team,
       isBot: p.isBot,
       connected: p.connected,
@@ -4152,6 +4267,8 @@ export function getSnapshot(room, flushEvents = false) {
       id: p.id,
       name: p.name,
       charId: p.charId,
+      balloonId: normalizeBalloonId(p.balloonId),
+      trailId: normalizeTrailId(p.trailId),
       slot: p.slot,
       team: p.team,
       isBot: p.isBot,
@@ -4183,6 +4300,7 @@ export function getSnapshot(room, flushEvents = false) {
       rescues: p.rescues,
       bossDamage: p.bossDamage,
       killStreak: p.killStreak,
+      elimRank: p.elimRank || null,
       emoteId: p.emoteTimer > 0 ? p.emoteId : null,
       emoteTimer: Math.round(p.emoteTimer * 10) / 10
     })),
@@ -4191,6 +4309,7 @@ export function getSnapshot(room, flushEvents = false) {
         id: b.id,
         ownerId: b.ownerId || null,
         ownerCharId: b.ownerCharId || null,
+        balloonId: normalizeBalloonId(b.balloonId),
         x: Math.round(b.x * 100) / 100,
         y: Math.round(b.y * 100) / 100,
         fuse: Math.round(b.fuse * 100) / 100,
@@ -4205,6 +4324,7 @@ export function getSnapshot(room, flushEvents = false) {
       id: tb.id,
       ownerId: tb.ownerId,
       ownerCharId: tb.ownerCharId || null,
+      balloonId: normalizeBalloonId(tb.balloonId),
       fromX: Math.round(tb.fromX * 100) / 100,
       fromY: Math.round(tb.fromY * 100) / 100,
       toX: Math.round(tb.toX * 100) / 100,
@@ -4221,7 +4341,8 @@ export function getSnapshot(room, flushEvents = false) {
       kind: s.kind,
       timer: Math.round(s.timer * 100) / 100,
       isBoss: s.isBoss,
-      ownerId: s.ownerId || null
+      ownerId: s.ownerId || null,
+      balloonId: normalizeBalloonId(s.balloonId)
     })),
     items: room.items.map((it) => ({
       id: it.id,

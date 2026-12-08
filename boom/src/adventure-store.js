@@ -7,7 +7,7 @@ import {
   ADVENTURE_BUFF_BY_ID,
   makeEmptyCarryStats,
   extractNextCarryStats
-} from '../shared/adventure-data.mjs?v=15.1';
+} from '../shared/adventure-data.mjs';
 
 const STORAGE_KEY = 'hogwarts_boom_adventure_v1';
 

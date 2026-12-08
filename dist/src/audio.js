@@ -173,30 +173,130 @@ const TRACKS = {
   }
 };
 
+const AUDIO_PREFS_KEY = 'hogwarts_boom_audio_v1';
+
+export function loadAudioPrefs() {
+  const defaults = { muted: false, bgmVolume: 0.75, sfxVolume: 0.9 };
+  try {
+    if (typeof localStorage === 'undefined') return defaults;
+    const raw = localStorage.getItem(AUDIO_PREFS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      muted: Boolean(parsed?.muted),
+      bgmVolume: Number.isFinite(Number(parsed?.bgmVolume)) ? Math.max(0, Math.min(1, Number(parsed.bgmVolume))) : defaults.bgmVolume,
+      sfxVolume: Number.isFinite(Number(parsed?.sfxVolume)) ? Math.max(0, Math.min(1, Number(parsed.sfxVolume))) : defaults.sfxVolume
+    };
+  } catch (_) {
+    return defaults;
+  }
+}
+
+export function saveAudioPrefs(prefs) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify({
+      muted: Boolean(prefs.muted),
+      bgmVolume: Math.max(0, Math.min(1, Number(prefs.bgmVolume) || 0)),
+      sfxVolume: Math.max(0, Math.min(1, Number(prefs.sfxVolume) || 0))
+    }));
+  } catch (_) {}
+}
+
+let sharedUiCtx = null;
+
+/**
+ * Singleton WebAudio UI chime for Store & Daily Quests — respects saved Mute & SFX volume with ZERO AudioContext leak!
+ */
+export function playSharedUiChime(kind = 'success') {
+  const prefs = loadAudioPrefs();
+  if (prefs.muted || prefs.sfxVolume <= 0.01) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!sharedUiCtx || sharedUiCtx.state === 'closed') sharedUiCtx = new AC();
+    if (sharedUiCtx.state === 'suspended') sharedUiCtx.resume().catch(() => {});
+    const notes = kind === 'quest' ? [587.33, 739.99, 880, 1174.66] : [523.25, 659.25, 783.99, 1046.5];
+    const baseGain = 0.12 * prefs.sfxVolume;
+    const now = sharedUiCtx.currentTime;
+    notes.forEach((freq, i) => {
+      const osc = sharedUiCtx.createOscillator();
+      const gain = sharedUiCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.062);
+      const t = now + i * 0.062;
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.002, baseGain), t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(sharedUiCtx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  } catch (_) {}
+}
+
 export class BoomAudio {
   constructor() {
+    const prefs = loadAudioPrefs();
     this.ctx = null;
-    this.muted = false;
+    this.master = null;
+    this.bgmGain = null;
+    this.sfxGain = null;
+    this.muted = prefs.muted;
+    this.bgmVolume = prefs.bgmVolume;
+    this.sfxVolume = prefs.sfxVolume;
     this.musicRunning = false;
     this.suddenDeath = false;
     this.theme = 'village';
     this.timer = null;
     this.step = 0;
+
+    if (typeof document !== 'undefined') {
+      this._onVisChange = () => {
+        if (!this.ctx) return;
+        if (document.hidden) {
+          this.stopMusicLoop();
+          if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+        } else {
+          if (!this.muted && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+          this._syncMusicLoopState();
+        }
+      };
+      document.addEventListener('visibilitychange', this._onVisChange);
+    }
+  }
+
+  _syncGains() {
+    if (!this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : 0.42, now, 0.025);
+    if (this.bgmGain) this.bgmGain.gain.setTargetAtTime(this.bgmVolume, now, 0.025);
+    if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(this.sfxVolume, now, 0.025);
   }
 
   unlock() {
     try {
       if (this.ctx) {
-        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        if (!document.hidden && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        this._syncGains();
         return;
       }
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.38;
+      this.master.gain.value = this.muted ? 0 : 0.42;
+      this.bgmGain = this.ctx.createGain();
+      this.bgmGain.gain.value = this.bgmVolume;
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = this.sfxVolume;
+      this.bgmGain.connect(this.master);
+      this.sfxGain.connect(this.master);
       this.master.connect(this.ctx.destination);
-      this.startMusicLoop();
+      this._syncMusicLoopState();
     } catch (_) {
       this.ctx = null;
     }
@@ -204,10 +304,43 @@ export class BoomAudio {
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.38, this.ctx.currentTime, 0.03);
-    }
+    saveAudioPrefs({ muted: this.muted, bgmVolume: this.bgmVolume, sfxVolume: this.sfxVolume });
+    this._syncGains();
+    this._syncMusicLoopState();
     return this.muted;
+  }
+
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+    saveAudioPrefs({ muted: this.muted, bgmVolume: this.bgmVolume, sfxVolume: this.sfxVolume });
+    this._syncGains();
+    this._syncMusicLoopState();
+    return this.muted;
+  }
+
+  setBgmVolume(v) {
+    this.bgmVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    saveAudioPrefs({ muted: this.muted, bgmVolume: this.bgmVolume, sfxVolume: this.sfxVolume });
+    this._syncGains();
+    this._syncMusicLoopState();
+    return this.bgmVolume;
+  }
+
+  setSfxVolume(v) {
+    this.sfxVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    saveAudioPrefs({ muted: this.muted, bgmVolume: this.bgmVolume, sfxVolume: this.sfxVolume });
+    this._syncGains();
+    return this.sfxVolume;
+  }
+
+  syncFromStorage() {
+    const prefs = loadAudioPrefs();
+    this.muted = prefs.muted;
+    this.bgmVolume = prefs.bgmVolume;
+    this.sfxVolume = prefs.sfxVolume;
+    this._syncGains();
+    this._syncMusicLoopState();
+    return prefs;
   }
 
   setTheme(theme) {
@@ -219,6 +352,26 @@ export class BoomAudio {
 
   setMusicPlaying(on) {
     this.musicRunning = Boolean(on);
+    this._syncMusicLoopState();
+  }
+
+  stopMusicLoop() {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  _syncMusicLoopState() {
+    const shouldRun = Boolean(
+      this.ctx &&
+      this.musicRunning &&
+      !this.muted &&
+      this.bgmVolume > 0.005 &&
+      (typeof document === 'undefined' || !document.hidden)
+    );
+    if (shouldRun) this.startMusicLoop();
+    else this.stopMusicLoop();
   }
 
   setSuddenDeath(active) {
@@ -233,52 +386,61 @@ export class BoomAudio {
     } catch (_) {}
   }
 
-  tone(freq, dur = 0.12, type = 'square', vol = 0.16, slideTo = null) {
+  tone(freq, dur = 0.12, type = 'square', vol = 0.16, slideTo = null, offsetSec = 0, bus = 'sfx') {
     if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
+    if (bus === 'bgm' && this.bgmVolume <= 0.005) return;
+    if (bus !== 'bgm' && this.sfxVolume <= 0.005) return;
+    const t0 = this.ctx.currentTime + Math.max(0, offsetSec || 0);
     const safeFreq = Math.max(20, freq);
     const safeVol = Math.max(0.002, vol);
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(safeFreq, now);
+    osc.frequency.setValueAtTime(safeFreq, t0);
     if (slideTo !== null) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), now + dur);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
     }
-    g.gain.setValueAtTime(safeVol, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    g.gain.setValueAtTime(safeVol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     osc.connect(g);
-    g.connect(this.master);
-    osc.start(now);
-    osc.stop(now + dur + 0.02);
+    g.connect(bus === 'bgm' ? (this.bgmGain || this.master) : (this.sfxGain || this.master));
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
   }
 
-  noise(dur = 0.18, vol = 0.2, cutoff = 1100, filterType = 'lowpass') {
+  noise(dur = 0.18, vol = 0.2, cutoff = 1100, filterType = 'lowpass', offsetSec = 0, bus = 'sfx') {
     if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    if (bus === 'bgm' && this.bgmVolume <= 0.005) return;
+    if (bus !== 'bgm' && this.sfxVolume <= 0.005) return;
+    const t0 = this.ctx.currentTime + Math.max(0, offsetSec || 0);
+    // Reuse a cached 1-second white-noise AudioBuffer (zero steady-state BGM AudioBuffer allocations!)
+    if (!this._noiseBuf || this._noiseBuf.sampleRate !== this.ctx.sampleRate) {
+      const len = Math.max(1, Math.floor(this.ctx.sampleRate * 1.0));
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this._noiseBuf = buf;
+    }
     const src = this.ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = this._noiseBuf;
+    src.loop = dur > 0.95;
     const flt = this.ctx.createBiquadFilter();
     flt.type = filterType;
     flt.frequency.value = cutoff;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(Math.max(0.002, vol), now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    g.gain.setValueAtTime(Math.max(0.002, vol), t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     src.connect(flt);
     flt.connect(g);
-    g.connect(this.master);
-    src.start(now);
+    g.connect(bus === 'bgm' ? (this.bgmGain || this.master) : (this.sfxGain || this.master));
+    src.start(t0, Math.random() * 0.4, dur + 0.02);
   }
 
   playMatchEnd(didWin = true) {
     if (!this.ctx || this.muted) return;
     const notes = didWin ? [523, 659, 784, 1046] : [392, 349, 311, 261];
     notes.forEach((f, i) => {
-      setTimeout(() => this.tone(f, 0.2, didWin ? 'square' : 'triangle', 0.2), i * 105);
+      this.tone(f, 0.2, didWin ? 'square' : 'triangle', 0.2, null, i * 0.105);
     });
   }
 
@@ -292,7 +454,6 @@ export class BoomAudio {
         this.tone(784, 0.25, 'square', 0.22, 1046);
         break;
       case 'place_bomb':
-        // Classic soft Boom Online water-balloon "bloop"!
         this.tone(240, 0.09, 'sine', 0.22, 430);
         break;
       case 'kick_bomb':
@@ -307,8 +468,9 @@ export class BoomAudio {
         this.tone(110, 0.14, 'triangle', 0.22, 48);
         break;
       case 'pickup':
+      case 'powerup':
         this.tone(784, 0.06, 'square', 0.14);
-        setTimeout(() => this.tone(1046, 0.09, 'square', 0.14), 55);
+        this.tone(1046, 0.09, 'square', 0.14, null, 0.055);
         break;
       case 'trapped':
         this.tone(440, 0.18, 'sine', 0.22, 220);
@@ -316,10 +478,9 @@ export class BoomAudio {
       case 'rescue':
       case 'needle_escape':
         this.tone(659, 0.08, 'square', 0.18);
-        setTimeout(() => this.tone(987, 0.14, 'square', 0.18), 65);
+        this.tone(987, 0.14, 'square', 0.18, null, 0.065);
         break;
       case 'pop_ko':
-        // Crisp Crazy Arcade water bubble POP!
         this.tone(700, 0.07, 'sine', 0.24, 180);
         this.noise(0.14, 0.18, 1700);
         break;
@@ -347,89 +508,73 @@ export class BoomAudio {
         this.tone(440, 0.26, 'triangle', 0.22, 880);
         break;
 
-      // === v15.0 New Hogwarts SFX ===
+      // === v15.0 New Hogwarts SFX (hardware-timed via ctx.currentTime!) ===
       case 'ult_cast': {
-        // Shimmering soaring magical chord arpeggio
         const chord = [523, 659, 784, 1046, 1318];
         this.noise(0.18, 0.10, 2600, 'bandpass');
         chord.forEach((f, idx) => {
-          setTimeout(() => {
-            this.tone(f, 0.18, 'triangle', 0.14, f * 1.12);
-            this.tone(f * 2, 0.14, 'sine', 0.06);
-          }, idx * 36);
+          this.tone(f, 0.18, 'triangle', 0.14, f * 1.12, idx * 0.036);
+          this.tone(f * 2, 0.14, 'sine', 0.06, null, idx * 0.036);
         });
         break;
       }
       case 'throw_bomb':
-        // Parabolic air whoosh + bouncy water-bomb bloop
         this.noise(0.14, 0.16, 1500, 'bandpass');
         this.tone(300, 0.10, 'sine', 0.19, 640);
-        setTimeout(() => this.tone(460, 0.09, 'triangle', 0.15, 280), 85);
+        this.tone(460, 0.09, 'triangle', 0.15, 280, 0.085);
         break;
       case 'shield_block':
-        // Crystal barrier resonant chime
         this.tone(1046, 0.16, 'sine', 0.18, 1318);
         this.tone(1568, 0.18, 'triangle', 0.13);
-        setTimeout(() => this.tone(2093, 0.16, 'sine', 0.12), 40);
+        this.tone(2093, 0.16, 'sine', 0.12, null, 0.04);
         break;
       case 'remote_detonate':
-        // Crisp electronic dual-beep trigger then detonation
         this.tone(1420, 0.04, 'square', 0.14);
-        setTimeout(() => this.tone(1920, 0.045, 'square', 0.15), 42);
-        setTimeout(() => {
-          this.noise(0.20, 0.22, 1150);
-          this.tone(165, 0.18, 'triangle', 0.20, 54);
-        }, 88);
+        this.tone(1920, 0.045, 'square', 0.15, null, 0.042);
+        this.noise(0.20, 0.22, 1150, 'lowpass', 0.088);
+        this.tone(165, 0.18, 'triangle', 0.20, 54, 0.088);
         break;
       case 'stun':
-        // Playful spinning stars warble
         this.tone(880, 0.07, 'sine', 0.16, 620);
-        setTimeout(() => this.tone(988, 0.07, 'triangle', 0.15, 700), 68);
-        setTimeout(() => this.tone(830, 0.08, 'sine', 0.14, 587), 136);
+        this.tone(988, 0.07, 'triangle', 0.15, 700, 0.068);
+        this.tone(830, 0.08, 'sine', 0.14, 587, 0.136);
         break;
       case 'emote':
-        // Gentle friendly pop-ding
         this.tone(380, 0.055, 'sine', 0.13, 720);
-        setTimeout(() => this.tone(1175, 0.10, 'triangle', 0.10), 46);
+        this.tone(1175, 0.10, 'triangle', 0.10, null, 0.046);
         break;
       case 'killstreak': {
-        // Ascending fanfare scaling pitch with streak count (Double / Triple / Quadra / Legendary!)
         const count = Math.max(2, Number(meta && meta.count) || 2);
         const shift = Math.pow(2, Math.min(count - 2, 5) * 2 / 12);
         const baseNotes = count >= 4 ? [523, 659, 784, 1046, 1318] : [523, 659, 784, 1046];
         baseNotes.forEach((f, idx) => {
-          setTimeout(() => {
-            const pitch = f * shift;
-            this.tone(pitch, idx === baseNotes.length - 1 ? 0.22 : 0.11, 'square', 0.15);
-            this.tone(pitch * 0.5, 0.12, 'triangle', 0.10);
-          }, idx * 62);
+          const pitch = f * shift;
+          this.tone(pitch, idx === baseNotes.length - 1 ? 0.22 : 0.11, 'square', 0.15, null, idx * 0.062);
+          this.tone(pitch * 0.5, 0.12, 'triangle', 0.10, null, idx * 0.062);
         });
         break;
       }
       case 'boss_phase2':
-        // Dramatic enraged boss roar + urgent warning brass
         this.noise(0.36, 0.26, 620);
         this.tone(165, 0.34, 'sawtooth', 0.22, 58);
         this.tone(110, 0.38, 'triangle', 0.22, 46);
-        setTimeout(() => this.tone(311, 0.12, 'sawtooth', 0.15, 293), 120);
-        setTimeout(() => this.tone(233, 0.24, 'sawtooth', 0.18, 174), 250);
+        this.tone(311, 0.12, 'sawtooth', 0.15, 293, 0.12);
+        this.tone(233, 0.24, 'sawtooth', 0.18, 174, 0.25);
         break;
       case 'loot_drop': {
-        // Sparkling cascading treasure chimes
         const glints = [880, 1175, 1397, 1760];
         glints.forEach((f, idx) => {
-          setTimeout(() => this.tone(f, 0.08, idx % 2 === 0 ? 'sine' : 'triangle', 0.11), idx * 36);
+          this.tone(f, 0.08, idx % 2 === 0 ? 'sine' : 'triangle', 0.11, null, idx * 0.036);
         });
         break;
       }
-      // === Adventure 777-Stage SFX ===
       case 'monster_ko':
         this.tone(587, 0.07, 'square', 0.15, 880);
-        setTimeout(() => this.tone(1046, 0.10, 'triangle', 0.14), 50);
+        this.tone(1046, 0.10, 'triangle', 0.14, null, 0.05);
         break;
       case 'relic_pickup':
         [784, 988, 1175, 1568].forEach((f, idx) => {
-          setTimeout(() => this.tone(f, 0.10, 'triangle', 0.15), idx * 45);
+          this.tone(f, 0.10, 'triangle', 0.15, null, idx * 0.045);
         });
         break;
       case 'totem_break':
@@ -438,7 +583,7 @@ export class BoomAudio {
         break;
       case 'portal_open':
         [523, 659, 784, 1046, 1318, 1568].forEach((f, idx) => {
-          setTimeout(() => this.tone(f, 0.16, 'sine', 0.16), idx * 48);
+          this.tone(f, 0.16, 'sine', 0.16, null, idx * 0.048);
         });
         break;
       case 'adventure_hurt':
@@ -447,11 +592,11 @@ export class BoomAudio {
         break;
       case 'wave_spawn':
         this.tone(330, 0.10, 'triangle', 0.16);
-        setTimeout(() => this.tone(440, 0.14, 'triangle', 0.18), 90);
+        this.tone(440, 0.14, 'triangle', 0.18, null, 0.09);
         break;
       case 'stage_clear':
         [523, 659, 784, 1046, 1318].forEach((f, idx) => {
-          setTimeout(() => this.tone(f, idx === 4 ? 0.30 : 0.14, 'square', 0.18), idx * 80);
+          this.tone(f, idx === 4 ? 0.30 : 0.14, 'square', 0.18, null, idx * 0.08);
         });
         break;
     }
@@ -462,7 +607,11 @@ export class BoomAudio {
     const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
     const tick = () => {
-      if (this.musicRunning && !this.muted && this.ctx && this.ctx.state === 'running') {
+      this.timer = null;
+      if (!this.musicRunning || this.muted || this.bgmVolume <= 0.005 || (typeof document !== 'undefined' && document.hidden) || !this.ctx) {
+        return;
+      }
+      if (this.ctx.state === 'running') {
         const track = TRACKS[this.theme] || TRACKS.village;
         const i = this.step % track.lead.length;
         const fast = this.suddenDeath;
@@ -476,28 +625,30 @@ export class BoomAudio {
         const bassVol = track.bassVol ?? 0.062;
 
         if (leadNote) {
-          this.tone(midi(leadNote), leadDur, leadWave, leadVol);
+          this.tone(midi(leadNote), leadDur, leadWave, leadVol, null, 0, 'bgm');
           if (track.shimmerWave) {
             this.tone(
               midi(leadNote + (track.shimmerOffset ?? 12)),
               leadDur * 0.9,
               track.shimmerWave,
-              track.shimmerVol ?? 0.016
+              track.shimmerVol ?? 0.016,
+              null,
+              0,
+              'bgm'
             );
           }
         }
         if (bassNote) {
-          this.tone(midi(bassNote), bassDur, bassWave, bassVol);
+          this.tone(midi(bassNote), bassDur, bassWave, bassVol, null, 0, 'bgm');
         }
 
         if (fast) {
-          // Sudden Death: punchy kick + crisp snare + rapid hi-hat pulse
-          if (i % 4 === 0) this.tone(118, 0.06, 'triangle', 0.068, 46);
-          if (i % 4 === 2) this.noise(0.042, 0.040, 2900);
-          else if (i % 2 === 1) this.noise(0.022, 0.020, 4200);
+          if (i % 4 === 0) this.tone(118, 0.06, 'triangle', 0.068, 46, 0, 'bgm');
+          if (i % 4 === 2) this.noise(0.042, 0.040, 2900, 'lowpass', 0, 'bgm');
+          else if (i % 2 === 1) this.noise(0.022, 0.020, 4200, 'lowpass', 0, 'bgm');
         } else {
-          if (i % 4 === 2) this.noise(0.035, 0.025, 2500);
-          if (track.extraBeat && i % 4 === 0) this.tone(108, 0.05, 'triangle', 0.046, 48);
+          if (i % 4 === 2) this.noise(0.035, 0.025, 2500, 'lowpass', 0, 'bgm');
+          if (track.extraBeat && i % 4 === 0) this.tone(108, 0.05, 'triangle', 0.046, 48, 0, 'bgm');
         }
 
         this.step++;

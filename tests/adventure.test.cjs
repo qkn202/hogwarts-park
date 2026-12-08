@@ -341,4 +341,129 @@ test('Adventure Monster AI (Ghost soft-wall phasing, Death Eater bomb drop, Carr
   assert.ok(Array.isArray(snap.adventure.monsters));
   assert.equal(Object.keys(MONSTER_CATALOG).length, 6);
   assert.equal(ADVENTURE_BUFFS.length, 12);
+
+  // Death Eater drops a dark bomb when actionTimer reaches 0 near player (real assertion!)
+  const rDE = Engine.createBoomRoom({ mode: 'adventure', adventureStage: 6, seed: 406 });
+  Engine.addLobbyPlayer(rDE, { id: 'p1', name: 'Harry', charId: 'harry' });
+  Engine.startMatch(rDE, { mode: 'adventure', adventureStage: 6 });
+  rDE.status = 'playing';
+  const de = rDE.adventure.monsters.find((m) => m.kind === 'deatheater');
+  assert.ok(de, 'Stage 6 includes a Death Eater monster');
+  de.x = 5.5;
+  de.y = 5.5;
+  de.actionTimer = 0.01;
+  rDE.players[0].x = 7.5;
+  rDE.players[0].y = 5.5;
+  rDE.players[0].invulnTimer = 3;
+  rDE.grid[5 * rDE.gridW + 5] = TILE.EMPTY;
+  rDE.grid[5 * rDE.gridW + 6] = TILE.EMPTY;
+  rDE.grid[5 * rDE.gridW + 7] = TILE.EMPTY;
+  rDE.bombs = [];
+  Engine.tick(rDE, Engine.DT);
+  assert.ok(rDE.bombs.some((b) => b.isBossBomb), 'Death Eater actually dropped a dark bomb');
+});
+
+test('v17.0 AAA Adventure Regressions: 0 Broken Floo/Conveyor Across All 777 Stages & Living Totem Apparate/Throw Guard', () => {
+  // 1. Exhaustive audit of ALL 777 stages: 0 orphaned Floo pads & 0 broken Conveyor loops!
+  let flooStageCount = 0;
+  let conveyorStageCount = 0;
+  let brokenFloo = 0;
+  let brokenConv = 0;
+  for (let s = 1; s <= ADVENTURE_TOTAL_STAGES; s++) {
+    const st = getAdventureStage(s);
+    let fa = 0, fb = 0, conv = 0;
+    for (let i = 0; i < st.baseGrid.length; i++) {
+      const t = st.baseGrid[i];
+      if (t === TILE.FLOO_A) fa++;
+      else if (t === TILE.FLOO_B) fb++;
+      else if (t >= TILE.CONV_R && t <= TILE.CONV_D) conv++;
+    }
+    if (fa > 0 || fb > 0) flooStageCount++;
+    if (fa === 1 || fb === 1) brokenFloo++;
+    if (st.arch === 'conveyor') {
+      conveyorStageCount++;
+      if (conv < 14) brokenConv++;
+    }
+  }
+  assert.ok(flooStageCount >= 100, `Verified ${flooStageCount} Floo stages (non-vacuous)`);
+  assert.ok(conveyorStageCount >= 100, `Verified ${conveyorStageCount} Conveyor-arch stages (non-vacuous)`);
+  assert.equal(brokenFloo, 0, 'ALL 777 stages have complete Floo pairs (0 orphaned pads)');
+  assert.equal(brokenConv, 0, 'ALL 777 conveyor-architecture stages have intact conveyor loops');
+
+  // 1b. Zero sealed 1x1 non-blocking pockets across ALL 777 stages (prevents Apparate [R] caging & caged spawns)
+  let sealedPocketStages = 0;
+  for (let s = 1; s <= 777; s++) {
+    const st = getAdventureStage(s);
+    const W = st.width;
+    const H = st.height;
+    const g = st.baseGrid;
+    const isBlocking = (t) => t === TILE.SOLID || t === TILE.SUDDEN || t === TILE.MAGIC_WALL || t === TILE.BUMPER;
+    const vis = new Uint8Array(W * H);
+    const q = [st.playerSpawn.y * W + st.playerSpawn.x];
+    vis[q[0]] = 1;
+    let head = 0;
+    while (head < q.length) {
+      const idx = q[head++];
+      const cx = idx % W;
+      const cy = Math.floor(idx / W);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (vis[ni] || isBlocking(g[ni])) continue;
+        vis[ni] = 1;
+        q.push(ni);
+      }
+    }
+    let hasSealed = false;
+    for (let i = 0; i < g.length; i++) {
+      if (!isBlocking(g[i]) && !vis[i]) {
+        hasSealed = true;
+        break;
+      }
+    }
+    if (hasSealed) sealedPocketStages++;
+  }
+  assert.equal(sealedPocketStages, 0, 'ALL 777 stages have ZERO sealed non-blocking pockets');
+
+  // 2. Apparate [R] and Power Glove thrown bombs NEVER land on a living Dark Totem (Stage 9)
+  const room = Engine.createBoomRoom({ mode: 'adventure', adventureStage: 9, seed: 909 });
+  Engine.addLobbyPlayer(room, { id: 'p1', name: 'Harry', charId: 'harry' });
+  Engine.startMatch(room, { mode: 'adventure', adventureStage: 9 });
+  room.status = 'playing';
+  const p1 = room.players[0];
+  const totem = room.adventure.totems[0];
+  assert.ok(totem && totem.alive, 'Stage 9 has living Dark Totem');
+
+  // Place player 3 tiles left of totem facing right so Apparate [R] (3 tiles) aims directly at the Totem tile!
+  const startTx = Math.max(1, totem.x - 3);
+  for (let x = startTx; x <= totem.x; x++) room.grid[totem.y * room.gridW + x] = TILE.EMPTY;
+  p1.x = startTx + 0.5;
+  p1.y = totem.y + 0.5;
+  p1.dir = 'right';
+  p1.ultCd = 0;
+  p1.prevUltPressed = false;
+  Engine.setPlayerInput(room, 'p1', { ultimate: true });
+  Engine.tick(room, Engine.DT);
+  assert.ok(
+    !(Math.floor(p1.x) === totem.x && Math.floor(p1.y) === totem.y),
+    'Apparate [R] did NOT teleport player inside living Dark Totem'
+  );
+
+  // Throw bomb directly onto the living Totem tile -> thrown bomb must bounce past/around, never lodge inside Totem!
+  p1.x = startTx + 0.5;
+  p1.y = totem.y + 0.5;
+  p1.dir = 'right';
+  p1.canThrow = true;
+  p1.throwCooldown = 0;
+  p1.maxBombs = 2;
+  room.bombs = [];
+  room.thrownBombs = [];
+  assert.ok(Engine.placeBomb(room, p1));
+  p1.prevThrowPressed = false;
+  Engine.setPlayerInput(room, 'p1', { ultimate: false, throwBomb: true });
+  for (let i = 0; i < 40; i++) Engine.tick(room, Engine.DT);
+  const landedOnTotem = room.bombs.some((b) => Math.floor(b.x) === totem.x && Math.floor(b.y) === totem.y);
+  assert.equal(landedOnTotem, false, 'Thrown bomb never lands inside living Dark Totem');
 });

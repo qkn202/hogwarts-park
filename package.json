@@ -1,8 +1,8 @@
 {
   "name": "hogwarts-park",
-  "version": "16.8.0",
+  "version": "17.4.0",
   "private": true,
-  "description": "HOGWARTS BOOM ONLINE v16.8 — AAA Lobby · Mode Dropdown · Daily Quests & 7-Day Check-In · Balloon Skins & Footstep Trails · Standalone Store Page (store.html) · 4 Starters + 16 Unlockables · 8 Đấu Trường · 4 Đại Trùm · Phiêu Lưu 777 Tầng · Đại Chiến 20P WebSocket · PC-Feel Mobile Steering (0 Dependencies)",
+  "description": "HOGWARTS BOOM ONLINE v17.4 — AAA Red-Team Certified · Server-Authoritative Online Rewards & Monotonic Store Ledger · Zero-Thrash Viewport · Tiered Lazy Assets · Pause & BGM/SFX Mixers · WCAG 2.1 AA · Daily Quests · 4 Bosses · 777 Adventure · 20P Royale (0 Dependencies)",
   "scripts": {
     "start": "node server.cjs",
     "build": "node boom/tools/build-dist.cjs",

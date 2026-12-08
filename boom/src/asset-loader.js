@@ -1,7 +1,12 @@
-// HOGWARTS BOOM ONLINE — Option 5A AI-Artist Sprite Asset Loader (Parallel Preload + Graceful Fallback)
+// HOGWARTS BOOM ONLINE — Tiered Concurrency-Capped Sprite Asset Loader (v17.4)
+// Tier 0 Boot: 4 starter hero fronts + 20 portraits + items/bombs/fx (~750 KB vs 8.0 MB all-eager!)
+// Tier 1 Match: Active match characters + map theme tiles/walls + mounts + active boss (concurrency <= 8)
+// Tier 2 Store / Preview: Portraits + on-demand single character front preview
 
-export const ASSET_VERSION = '15.0';
+export const ASSET_VERSION = '17.4';
 const DEFAULT_MANIFEST_URL = `./assets/manifest.json?v=${ASSET_VERSION}`;
+const MAX_CONCURRENT_LOADS = 8;
+const DEFAULT_STARTER_IDS = Object.freeze(['harry', 'hermione', 'ron', 'dobby']);
 
 function withCacheVersion(urlPath, ver = ASSET_VERSION) {
   if (typeof urlPath !== 'string' || !urlPath) return '';
@@ -38,32 +43,153 @@ function loadImageSafe(src) {
   });
 }
 
-/**
- * Loads `/assets/manifest.json?v=15.0` and preloads all Option 5A PNG sprites in parallel.
- * Any missing/failed image resolves to `null` so the renderer smoothly falls back to Canvas 2D sprites.
- */
 export function createAssetLoader(manifestUrl = DEFAULT_MANIFEST_URL) {
   const images = new Map();
   const meta = new Map();
-  const listeners = new Set();
-  let readyFlag = false;
+  const inflight = new Map();
+  const readyListeners = new Set();
+  const updateListeners = new Set();
+
+  let manifestPromise = null;
+  let manifestLoaded = false;
+  let bootReadyFlag = false;
+  let bootPromise = null;
   let loadedCount = 0;
   let totalCount = 0;
   let manifestVersion = ASSET_VERSION;
 
-  const notifyListeners = (api) => {
-    const callbacks = Array.from(listeners);
-    listeners.clear();
+  // Bounded concurrency queue (max 8 parallel PNG decodes so main thread & HTTP/1.1 sockets never stall)
+  let activeJobs = 0;
+  const pendingQueue = [];
+  function runWithLimit(taskFn) {
+    return new Promise((resolve) => {
+      const exec = () => {
+        activeJobs += 1;
+        Promise.resolve()
+          .then(taskFn)
+          .then(resolve, () => resolve(null))
+          .finally(() => {
+            activeJobs -= 1;
+            const next = pendingQueue.shift();
+            if (next) next();
+          });
+      };
+      if (activeJobs < MAX_CONCURRENT_LOADS) exec();
+      else pendingQueue.push(exec);
+    });
+  }
+
+  const notifyReady = (api) => {
+    const callbacks = Array.from(readyListeners);
+    readyListeners.clear();
     for (const cb of callbacks) {
       try {
         cb(api);
-      } catch (_) {
-        // Never allow one listener failure to break other redraw hooks
-      }
+      } catch (_) {}
     }
   };
 
-  let readyPromise = null;
+  const notifyUpdate = (api, loadedKeys) => {
+    if (!loadedKeys || loadedKeys.length === 0) return;
+    for (const cb of updateListeners) {
+      try {
+        cb(api, loadedKeys);
+      } catch (_) {}
+    }
+  };
+
+  async function ensureManifest() {
+    if (manifestLoaded) return true;
+    if (manifestPromise) return manifestPromise;
+    manifestPromise = (async () => {
+      try {
+        if (typeof fetch !== 'function' || typeof Image === 'undefined') {
+          manifestLoaded = true;
+          return false;
+        }
+        const res = await fetch(manifestUrl, { cache: 'default' });
+        if (!res || !res.ok) {
+          manifestLoaded = true;
+          return false;
+        }
+        const manifest = await res.json();
+        const sprites = manifest && typeof manifest.sprites === 'object' ? manifest.sprites : null;
+        if (!sprites) {
+          manifestLoaded = true;
+          return false;
+        }
+        manifestVersion = typeof manifest.version === 'string' && manifest.version ? manifest.version : ASSET_VERSION;
+        const entries = Object.entries(sprites);
+        totalCount = entries.length;
+        for (const [key, info] of entries) {
+          if (!info || typeof info.path !== 'string') continue;
+          meta.set(key, {
+            ...info,
+            path: info.path,
+            w: Number(info.w) || 0,
+            h: Number(info.h) || 0,
+            anchor: info.anchor || 'bottom',
+            canonical: Boolean(info.canonical),
+            groundPad: typeof info.groundPad === 'number' ? info.groundPad : undefined
+          });
+        }
+        manifestLoaded = true;
+        return true;
+      } catch (_) {
+        manifestLoaded = true;
+        return false;
+      }
+    })();
+    return manifestPromise;
+  }
+
+  async function loadKeys(keys) {
+    await ensureManifest();
+    if (!keys || !keys.length) return false;
+    const newlyLoaded = [];
+    const promises = [];
+
+    for (const key of keys) {
+      if (!meta.has(key)) continue;
+      if (images.has(key)) continue;
+      if (inflight.has(key)) {
+        promises.push(inflight.get(key));
+        continue;
+      }
+      const info = meta.get(key);
+      const src = withCacheVersion(info.path, manifestVersion);
+      const p = runWithLimit(async () => {
+        const img = await loadImageSafe(src);
+        images.set(key, img);
+        if (img) {
+          loadedCount += 1;
+          newlyLoaded.push(key);
+        }
+        return img;
+      }).finally(() => {
+        inflight.delete(key);
+      });
+      inflight.set(key, p);
+      promises.push(p);
+    }
+
+    if (promises.length > 0) {
+      await Promise.all(promises);
+    }
+    if (newlyLoaded.length > 0) {
+      notifyUpdate(api, newlyLoaded);
+      return true;
+    }
+    return false;
+  }
+
+  function keysMatching(predicate) {
+    const out = [];
+    for (const key of meta.keys()) {
+      if (predicate(key)) out.push(key);
+    }
+    return out;
+  }
 
   const api = {
     get(key) {
@@ -79,94 +205,128 @@ export function createAssetLoader(manifestUrl = DEFAULT_MANIFEST_URL) {
       return api.get(key) !== null;
     },
     isReady() {
-      return readyFlag;
+      return bootReadyFlag;
     },
     getProgress() {
-      return { loaded: loadedCount, total: totalCount, ready: readyFlag };
+      return { loaded: loadedCount, total: totalCount, ready: bootReadyFlag };
     },
     get ready() {
-      return readyPromise;
+      return api.preloadBootAssets();
     },
     onReady(cb) {
       if (typeof cb !== 'function') return () => {};
-      if (readyFlag) {
+      if (bootReadyFlag) {
         Promise.resolve().then(() => {
-          try {
-            cb(api);
-          } catch (_) {
-            // Safe callback guard
-          }
+          try { cb(api); } catch (_) {}
         });
         return () => {};
       }
-      listeners.add(cb);
-      return () => listeners.delete(cb);
+      readyListeners.add(cb);
+      return () => readyListeners.delete(cb);
+    },
+    onUpdate(cb) {
+      if (typeof cb !== 'function') return () => {};
+      updateListeners.add(cb);
+      return () => updateListeners.delete(cb);
+    },
+    async preloadBootAssets(extraCharIds = []) {
+      if (!bootPromise) {
+        bootPromise = (async () => {
+          try {
+            await ensureManifest();
+            const frontIds = new Set([...DEFAULT_STARTER_IDS, ...(Array.isArray(extraCharIds) ? extraCharIds : [])]);
+            const tier0Keys = keysMatching((k) => {
+              if (k.startsWith('bomb.') || k.startsWith('item.') || k.startsWith('fx.')) return true;
+              if (k === 'tile.greathall.medallion') return true;
+              if (k.startsWith('char.') && k.endsWith('.portrait')) return true;
+              if (k.startsWith('char.') && k.endsWith('.front')) {
+                const charId = k.split('.')[1];
+                return frontIds.has(charId);
+              }
+              return false;
+            });
+            await loadKeys(tier0Keys);
+          } catch (_) {
+            // Procedural fallback remains 100% functional
+          } finally {
+            bootReadyFlag = true;
+            notifyReady(api);
+          }
+          return api;
+        })();
+      } else if (Array.isArray(extraCharIds) && extraCharIds.length > 0) {
+        await ensureManifest();
+        const extraKeys = extraCharIds
+          .filter(Boolean)
+          .map((id) => `char.${id}.front`)
+          .filter((k) => meta.has(k));
+        await loadKeys(extraKeys);
+      }
+      return bootPromise;
+    },
+    async preloadStoreAssets(extraCharIds = []) {
+      await ensureManifest();
+      const extraSet = new Set(Array.isArray(extraCharIds) ? extraCharIds : []);
+      const storeKeys = keysMatching((k) => {
+        if (k === 'bomb.water') return true;
+        if (k.startsWith('char.') && k.endsWith('.portrait')) return true;
+        if (k.startsWith('char.') && k.endsWith('.front') && extraSet.has(k.split('.')[1])) return true;
+        return false;
+      });
+      await loadKeys(storeKeys);
+      if (!bootReadyFlag) {
+        bootReadyFlag = true;
+        notifyReady(api);
+      }
+      return api;
+    },
+    async ensureCharPreview(charId) {
+      if (!charId) return false;
+      await ensureManifest();
+      return loadKeys([`char.${charId}.portrait`, `char.${charId}.front`]);
+    },
+    async ensureMatchAssets({ charIds = [], mapTheme = 'village', bossId = null } = {}) {
+      await ensureManifest();
+      const charSet = new Set((Array.isArray(charIds) ? charIds : []).filter(Boolean));
+      const themePrefix = `tile.${mapTheme || 'village'}.`;
+      const bossPrefix = bossId ? `boss.${bossId}.` : null;
+      const matchKeys = keysMatching((k) => {
+        if (k.startsWith('bomb.') || k.startsWith('item.') || k.startsWith('fx.') || k.startsWith('wall.') || k.startsWith('mount.')) {
+          return true;
+        }
+        if (k.startsWith(themePrefix)) return true;
+        if (bossPrefix && k.startsWith(bossPrefix)) return true;
+        if (k.startsWith('char.')) {
+          const cid = k.split('.')[1];
+          return charSet.has(cid);
+        }
+        return false;
+      });
+      return loadKeys(matchKeys);
     }
   };
-
-  readyPromise = (async () => {
-    try {
-      if (typeof fetch !== 'function' || typeof Image === 'undefined') {
-        readyFlag = true;
-        notifyListeners(api);
-        return api;
-      }
-
-      const res = await fetch(manifestUrl, { cache: 'no-cache' });
-      if (!res || !res.ok) {
-        readyFlag = true;
-        notifyListeners(api);
-        return api;
-      }
-
-      const manifest = await res.json();
-      const sprites = manifest && typeof manifest.sprites === 'object' ? manifest.sprites : null;
-      if (!sprites) {
-        readyFlag = true;
-        notifyListeners(api);
-        return api;
-      }
-
-      manifestVersion = typeof manifest.version === 'string' && manifest.version ? manifest.version : ASSET_VERSION;
-      const entries = Object.entries(sprites);
-      totalCount = entries.length;
-
-      await Promise.all(
-        entries.map(async ([key, info]) => {
-          if (!info || typeof info.path !== 'string') return;
-          meta.set(key, {
-            ...info,
-            path: info.path,
-            w: Number(info.w) || 0,
-            h: Number(info.h) || 0,
-            anchor: info.anchor || 'bottom',
-            canonical: Boolean(info.canonical),
-            groundPad: typeof info.groundPad === 'number' ? info.groundPad : undefined
-          });
-          const src = withCacheVersion(info.path, manifestVersion);
-          const img = await loadImageSafe(src);
-          if (img) {
-            images.set(key, img);
-            loadedCount += 1;
-          } else {
-            images.set(key, null);
-          }
-        })
-      );
-    } catch (_) {
-      // Graceful fallback — procedural Canvas 2D atlas remains 100% functional
-    } finally {
-      readyFlag = true;
-      notifyListeners(api);
-    }
-    return api;
-  })();
 
   return api;
 }
 
 export const assetLoader = createAssetLoader(DEFAULT_MANIFEST_URL);
 
+export function preloadBootAssets(extraCharIds = []) {
+  return assetLoader.preloadBootAssets(extraCharIds);
+}
+
+export function preloadStoreAssets(extraCharIds = []) {
+  return assetLoader.preloadStoreAssets(extraCharIds);
+}
+
+export function ensureCharPreview(charId) {
+  return assetLoader.ensureCharPreview(charId);
+}
+
+export function ensureMatchAssets(opts) {
+  return assetLoader.ensureMatchAssets(opts);
+}
+
 export function ensureAssetsLoaded() {
-  return assetLoader.ready;
+  return assetLoader.preloadBootAssets();
 }

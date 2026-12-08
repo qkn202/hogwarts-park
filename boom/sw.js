@@ -1,8 +1,9 @@
-// HOGWARTS BOOM ONLINE v16.8 — Subpath-Safe PWA Service Worker
+// HOGWARTS BOOM ONLINE v17.4 — Subpath-Safe PWA Service Worker
 // Never intercepts /api/* (REST, SSE, WebSocket) or sw.js.
-// Network-first for HTML/CSS/JS/shared (with ignoreSearch offline fallback); Stale-While-Revalidate for assets/*.png|webp & favicon.svg.
+// Normalized cache keys (strips ?v= query strings to eliminate double caching).
+// Network-first for HTML/CSS/JS/shared (with offline /store -> store.html fallback); Stale-While-Revalidate for assets/*.png|webp & favicon.svg.
 
-const CACHE_NAME = 'hogwarts-boom-v16.8';
+const CACHE_NAME = 'hogwarts-boom-v17.4';
 const SHELL_PRECACHE = [
   './',
   './index.html',
@@ -10,6 +11,9 @@ const SHELL_PRECACHE = [
   './style.css',
   './manifest.webmanifest',
   './favicon.svg',
+  './assets/manifest.json',
+  './assets/icon-192.png',
+  './assets/ui/lobby_bg.webp',
   './src/main.js',
   './src/store-page.js',
   './src/hud.js',
@@ -38,6 +42,16 @@ function relPathname(pathname) {
     return pathname.slice(scopePath.length) || '/';
   }
   return pathname;
+}
+
+function normalizedCacheKey(request) {
+  try {
+    const u = new URL(request.url);
+    u.search = '';
+    return u.toString();
+  } catch (_) {
+    return request;
+  }
 }
 
 self.addEventListener('install', (event) => {
@@ -78,18 +92,23 @@ function isAppShellOrCode(rel, request) {
   return false;
 }
 
-async function networkFirst(request) {
+async function networkFirst(request, rel) {
   const cache = await caches.open(CACHE_NAME);
+  const cacheKey = normalizedCacheKey(request);
   try {
     const response = await fetch(request);
     if (response && response.ok && response.type === 'basic') {
-      cache.put(request, response.clone()).catch(() => {});
+      cache.put(cacheKey, response.clone()).catch(() => {});
     }
     return response;
   } catch (_) {
-    const cached = (await cache.match(request)) || (await cache.match(request, { ignoreSearch: true }));
+    const cached = (await cache.match(cacheKey)) || (await cache.match(request, { ignoreSearch: true }));
     if (cached) return cached;
     if (request.mode === 'navigate') {
+      if (rel === '/store' || rel === '/store.html') {
+        const storeFallback = await cache.match('./store.html');
+        if (storeFallback) return storeFallback;
+      }
       const fallback = (await cache.match('./index.html')) || (await cache.match('./'));
       if (fallback) return fallback;
     }
@@ -102,11 +121,12 @@ async function networkFirst(request) {
 
 async function staleWhileRevalidate(request, event) {
   const cache = await caches.open(CACHE_NAME);
-  const cached = (await cache.match(request)) || (await cache.match(request, { ignoreSearch: true }));
+  const cacheKey = normalizedCacheKey(request);
+  const cached = (await cache.match(cacheKey)) || (await cache.match(request, { ignoreSearch: true }));
   const fetchPromise = fetch(request)
     .then((response) => {
       if (response && response.ok && response.type === 'basic') {
-        cache.put(request, response.clone()).catch(() => {});
+        cache.put(cacheKey, response.clone()).catch(() => {});
       }
       return response;
     })
@@ -143,6 +163,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (isAppShellOrCode(rel, request)) {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(request, rel));
   }
 });
