@@ -14,6 +14,10 @@ import {
   BOSS_BY_ID,
   EMOTE_BY_ID
 } from '../shared/catalog.mjs?v=15.1';
+import {
+  BALLOON_SKIN_BY_ID,
+  TRAIL_SKIN_BY_ID
+} from '../shared/store-catalog.mjs?v=16.8';
 import { BoomSpriteAtlas } from './boom-sprites.js?v=16.2';
 import {
   SPRITE_SCALE,
@@ -369,8 +373,16 @@ export class BoomRenderer {
     this.prevPlayerTiles = new Map();
     this.winnerConfettiTimers = new Map();
     this.mountFxTimers = new Map();
+    this.trailFxTimers = new Map();
     this.dartTrails = new Map();
     this.floorCache = new Map();
+    this.skinnedBombCache = new Map();
+    this.playerCosmetics = {
+      balloonId: 'classic',
+      trailId: 'none',
+      balloon: BALLOON_SKIN_BY_ID.classic,
+      trail: TRAIL_SKIN_BY_ID.none
+    };
 
     // Dynamic world dimensions + Smooth 60 FPS Follow-Camera, Mobile Dynamic Zoom & Spectator state
     this.gridW = GRID_W;
@@ -912,6 +924,107 @@ export class BoomRenderer {
     drawGlossPill(sctx, 21.5, 14.5, 2.2, 1.3, -0.35, 0.90);
     sctx.restore();
     ctx.drawImage(sc.canvas, dx, dy, dw, dh);
+  }
+
+  /**
+   * Equip player-owned Diagon Alley cosmetics (Balloon Skin + Footstep Trail).
+   */
+  setPlayerCosmetics(cosmetics = null) {
+    const bId = cosmetics?.balloonId || 'classic';
+    const tId = cosmetics?.trailId || 'none';
+    const balloon = BALLOON_SKIN_BY_ID[bId] || BALLOON_SKIN_BY_ID.classic;
+    const trail = TRAIL_SKIN_BY_ID[tId] || TRAIL_SKIN_BY_ID.none;
+    this.playerCosmetics = {
+      balloonId: balloon.id,
+      trailId: trail.id,
+      balloon,
+      trail
+    };
+  }
+
+  /**
+   * Cached offscreen source-atop tinted Balloon Skin sprite (zero ctx.filter, zero per-frame alloc!).
+   */
+  getSkinnedBombSprite(baseImg, skin) {
+    if (!baseImg || !skin || skin.id === 'classic') return baseImg;
+    const cacheKey = `${skin.id}:${baseImg.naturalWidth || baseImg.width || 0}`;
+    const cached = this.skinnedBombCache.get(cacheKey);
+    if (cached) return cached;
+
+    const { canvas, ctx: sctx } = makeSpriteCanvas(46, 46, SPRITE_SCALE);
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(baseImg, 0, 0, 46, 46);
+
+    sctx.globalCompositeOperation = 'source-atop';
+    const stops = skin.tintStops || ['rgba(186,230,253,0.4)', 'rgba(56,189,248,0.6)', 'rgba(2,132,199,0.7)'];
+    const grad = sctx.createRadialGradient(17, 17, 2, 23, 25, 22);
+    grad.addColorStop(0, stops[0]);
+    grad.addColorStop(0.48, stops[1]);
+    grad.addColorStop(1, stops[2]);
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, 46, 46);
+
+    sctx.globalCompositeOperation = 'source-over';
+    drawGlossPill(sctx, 16.5, 18.5, 5.2, 2.7, -0.62, 0.94);
+    drawGlossPill(sctx, 21.5, 14.5, 2.2, 1.3, -0.35, 0.88);
+    this.skinnedBombCache.set(cacheKey, canvas);
+    return canvas;
+  }
+
+  drawBombSkinEmblem(ctx, px, py, skin, bombId) {
+    if (!skin || !skin.emblem || skin.emblem === 'none') return;
+    const wave = Math.sin(this.clock * 14 + bombId);
+    ctx.save();
+    if (skin.emblem === 'wings') {
+      const flap = wave * 0.24;
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(px + side * 14.5, py - 5);
+        ctx.scale(side, 1);
+        ctx.rotate(-0.22 + flap);
+        ctx.fillStyle = '#fef9c3';
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 2);
+        ctx.quadraticCurveTo(9, -8, 15, -4);
+        ctx.quadraticCurveTo(10, 3, 5, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (skin.emblem === 'flame') {
+      const fp = 0.72 + wave * 0.28;
+      drawSparkleStar(ctx, px, py - 22, 4.2 * fp, '#fef08a', 0.92);
+    } else if (skin.emblem === 'snowflake') {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI) / 3 + this.clock * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(px + Math.cos(a) * -5.8, py - 2 + Math.sin(a) * -5.8);
+        ctx.lineTo(px + Math.cos(a) * 5.8, py - 2 + Math.sin(a) * 5.8);
+        ctx.stroke();
+      }
+    } else if (skin.emblem === 'fangs') {
+      ctx.fillStyle = '#ecfdf5';
+      ctx.beginPath();
+      ctx.moveTo(px - 5.5, py - 5); ctx.lineTo(px - 2.6, py + 3); ctx.lineTo(px - 0.6, py - 5);
+      ctx.moveTo(px + 0.6, py - 5); ctx.lineTo(px + 2.6, py + 3); ctx.lineTo(px + 5.5, py - 5);
+      ctx.fill();
+    } else if (skin.emblem === 'petal') {
+      drawSparkleStar(ctx, px + 11, py - 14, 3.2 + wave * 0.7, '#fbcfe8', 0.88);
+    } else if (skin.emblem === 'rune') {
+      ctx.strokeStyle = `rgba(216, 180, 254, ${0.58 + wave * 0.22})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(px, py - 3, 17.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   getFloorCanvas(map, gridW = GRID_W, gridH = GRID_H) {
@@ -4906,8 +5019,11 @@ export class BoomRenderer {
    * - Pass 2: Seamless blazing electric cyan (#38f2ff -> #0284c7) liquid body merging center & arms into ONE flow!
    * - Pass 3: Luminous animated white swirling current ribbons inside the stream + spraying tip droplets (no crude center dot!)
    */
-  drawAllWaterSplashes(ctx, splashes) {
+  drawAllWaterSplashes(ctx, splashes, myId = null) {
     if (!splashes || !splashes.length) return;
+    const eqSkin = this.playerCosmetics?.balloon && this.playerCosmetics.balloon.id !== 'classic'
+      ? this.playerCosmetics.balloon
+      : null;
 
     const isDiagKind = (k) => (
       k === 'diag' || k === 'end_ne' || k === 'end_nw' || k === 'end_se' || k === 'end_sw'
@@ -5042,18 +5158,20 @@ export class BoomRenderer {
 
     ctx.save();
 
-    // PASS 1A: Crisp vibrant aqua/violet/Fiendfyre outer rim glow so foam pops sharply on both grass & cream road
+    // PASS 1A: Crisp vibrant aqua/violet/Fiendfyre/Balloon-Skin outer rim glow so foam pops sharply on both grass & cream road
     for (const m of items) {
+      const skin = (!m.sp.isBoss && !m.isDiag && eqSkin && myId && m.sp.ownerId === myId) ? eqSkin : null;
       ctx.globalAlpha = m.alpha * 0.44;
-      ctx.fillStyle = m.sp.isBoss ? '#9333ea' : (m.isDiag ? '#ea580c' : '#0284c7');
+      ctx.fillStyle = m.sp.isBoss ? '#9333ea' : (m.isDiag ? '#ea580c' : (skin ? skin.splashOuter : '#0284c7'));
       drawArmShape(m, m.halfFoam + 1.8, 1.2);
     }
 
-    // PASS 1B: Crisp frothy scalloped WHITE/GOLD FOAM silhouette along the entire water/Fiendfyre cross!
+    // PASS 1B: Crisp frothy scalloped WHITE/GOLD/SKIN FOAM silhouette along the entire water/Fiendfyre cross!
     for (const m of items) {
       const { sp, px, py, cx, cy, halfFoam, envelope } = m;
+      const skin = (!sp.isBoss && !m.isDiag && eqSkin && myId && sp.ownerId === myId) ? eqSkin : null;
       ctx.globalAlpha = m.alpha * 0.98;
-      ctx.fillStyle = m.sp.isBoss ? '#fae8ff' : (m.isDiag ? '#fef9c3' : '#ffffff');
+      ctx.fillStyle = m.sp.isBoss ? '#fae8ff' : (m.isDiag ? '#fef9c3' : (skin ? skin.splashFoam : '#ffffff'));
       drawArmShape(m, halfFoam, 1.0);
 
       // Organic scalloped white foam waves along arm edges
@@ -5099,6 +5217,7 @@ export class BoomRenderer {
         grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, halfWater + 6);
       }
 
+      const skin = (!sp.isBoss && !m.isDiag && eqSkin && myId && sp.ownerId === myId) ? eqSkin : null;
       if (sp.isBoss) {
         grad.addColorStop(0, flash ? '#faf5ff' : '#7e22ce');
         grad.addColorStop(0.5, '#d8b4fe');
@@ -5107,6 +5226,19 @@ export class BoomRenderer {
         grad.addColorStop(0, flash ? '#ffffff' : '#fef08a');
         grad.addColorStop(0.45, '#fb923c');
         grad.addColorStop(1, '#ea580c');
+      } else if (skin) {
+        const stops = skin.splashStops;
+        if (sp.kind === 'center') {
+          grad.addColorStop(0, flash ? skin.splashFlash : stops[2]);
+          grad.addColorStop(0.58, stops[1]);
+          grad.addColorStop(1, stops[0]);
+        } else {
+          grad.addColorStop(0, stops[0]);
+          grad.addColorStop(0.2, stops[1]);
+          grad.addColorStop(0.5, flash ? skin.splashFlash : stops[2]);
+          grad.addColorStop(0.8, stops[1]);
+          grad.addColorStop(1, stops[0]);
+        }
       } else if (sp.kind === 'center') {
         // Smooth electric cyan cross hub matching arm core color — NO harsh white circle!
         grad.addColorStop(0, flash ? '#a5f3fc' : '#38f2ff');
@@ -6467,7 +6599,7 @@ export class BoomRenderer {
     groundList.sort((a, b) => a.sortY - b.sortY);
     for (const gItem of groundList) gItem.draw();
 
-    this.drawAllWaterSplashes(ctx, visibleSplashes);
+    this.drawAllWaterSplashes(ctx, visibleSplashes, myId);
 
     // 5c. Pulsing Glossy Water Balloons (Viewport Culled!)
     for (const b of snap.bombs || []) {
@@ -6499,6 +6631,10 @@ export class BoomRenderer {
       }
 
       const aiBomb = this.atlas.getAsset(b.isBossBomb ? 'bomb.boss' : 'bomb.water');
+      const myBalloonSkin = (!b.isBossBomb && b.ownerId === myId && this.playerCosmetics?.balloon?.id !== 'classic')
+        ? this.playerCosmetics.balloon
+        : null;
+      const drawBombImg = myBalloonSkin && aiBomb ? this.getSkinnedBombSprite(aiBomb, myBalloonSkin) : aiBomb;
       const frame = Math.floor(this.clock * pulseSpeed + b.id) & 3;
       const fallbackBomb = b.isBossBomb ? this.atlas.bossBombs[frame] : this.atlas.bombs[frame];
       const urgentStep = urgent ? (Math.floor(this.clock * 18) % 3) : 0;
@@ -6563,6 +6699,9 @@ export class BoomRenderer {
             if (b.isBossBomb) {
               ringG.addColorStop(0, 'rgba(192, 132, 252, 0.36)');
               ringG.addColorStop(1, 'rgba(192, 132, 252, 0)');
+            } else if (myBalloonSkin) {
+              ringG.addColorStop(0, myBalloonSkin.ringGlow);
+              ringG.addColorStop(1, 'rgba(0, 0, 0, 0)');
             } else {
               ringG.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
               ringG.addColorStop(1, 'rgba(56, 189, 248, 0)');
@@ -6571,6 +6710,13 @@ export class BoomRenderer {
             ctx.beginPath();
             ctx.ellipse(px, py + 12, 20, 10, 0, 0, Math.PI * 2);
             ctx.fill();
+            if (myBalloonSkin) {
+              ctx.strokeStyle = myBalloonSkin.ringStroke;
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.ellipse(px, py + 12, 16.5, 8.2, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
           }
           ctx.restore();
 
@@ -6592,16 +6738,20 @@ export class BoomRenderer {
           ctx.save();
           ctx.translate(px, py + 15);
           ctx.scale(scaleX, scaleY);
-          if (aiBomb) {
+          if (drawBombImg) {
             if (urgentStep > 0) {
-              this.drawUrgentBombSprite(ctx, aiBomb, -19.5, -38.5, 39, 39, urgentStep === 2);
+              this.drawUrgentBombSprite(ctx, drawBombImg, -19.5, -38.5, 39, 39, urgentStep === 2);
             } else {
-              ctx.drawImage(aiBomb, -19.5, -38.5, 39, 39);
+              ctx.drawImage(drawBombImg, -19.5, -38.5, 39, 39);
             }
           } else {
             ctx.drawImage(fallbackBomb, -22, -39, 44, 44);
           }
           ctx.restore();
+
+          if (myBalloonSkin && !urgent) {
+            this.drawBombSkinEmblem(ctx, px, py, myBalloonSkin, b.id);
+          }
 
           // Remote Detonator [X] electric magenta-violet pulsing ring + mini lightning spark on top of balloon!
           if (b.remote) {
@@ -6793,6 +6943,41 @@ export class BoomRenderer {
               -8,
               0.24
             );
+          }
+        }
+
+        // v16.8 Equipped Footstep Trail VFX for the local player!
+        const equippedTrail = (p.id === myId && this.playerCosmetics?.trail && this.playerCosmetics.trail.id !== 'none')
+          ? this.playerCosmetics.trail
+          : null;
+        if (equippedTrail && p.moving) {
+          const lastTr = this.trailFxTimers.get(p.id) || 0;
+          if (this.clock - lastTr >= (equippedTrail.interval || 0.09)) {
+            this.trailFxTimers.set(p.id, this.clock);
+            const col = equippedTrail.colors[Math.floor(Math.random() * equippedTrail.colors.length)] || '#fde047';
+            const backX = dir === 'right' ? -10 : dir === 'left' ? 10 : (Math.random() - 0.5) * 10;
+            const backY = dir === 'down' ? 6 : dir === 'up' ? 16 : 12;
+            this.spawnSoftPuff(
+              px + backX * 0.7,
+              py + backY,
+              equippedTrail.puffColor,
+              4.2,
+              (Math.random() - 0.5) * 14,
+              -10,
+              0.28
+            );
+            this.spawnStyledParticle({
+              x: px + backX + (Math.random() - 0.5) * 8,
+              y: py + backY + (Math.random() - 0.5) * 5,
+              vx: backX * 1.1 + (Math.random() - 0.5) * 18,
+              vy: equippedTrail.shape === 'coin' ? (-34 - Math.random() * 18) : (-14 - Math.random() * 14),
+              life: 0.44 + Math.random() * 0.18,
+              color: col,
+              size: equippedTrail.shape === 'feather' ? 5.6 : 4.8,
+              gravity: equippedTrail.shape === 'coin' ? 175 : (equippedTrail.shape === 'feather' ? 28 : 18),
+              shape: equippedTrail.shape === 'puff' ? 'star' : equippedTrail.shape,
+              sway: equippedTrail.shape === 'feather' ? 16 : 0
+            });
           }
         } else if (!p.mount && p.moving) {
           const lastT = this.playerDustTimers.get(p.id) || 0;
