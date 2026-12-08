@@ -42,4 +42,4 @@ if (fs.existsSync(path.join(BOOM_ROOT, 'assets'))) {
 // GitHub Pages static SPA marker (prevents Jekyll from stripping underscore files)
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
 
-console.log('Built HOGWARTS BOOM ONLINE v16.7 (AAA Lobby · Standalone store.html · 4 Starters + 16 Unlockables · 4 Bosses · 777 Adventure · PC-Feel Mobile · PWA) into dist/ successfully.');
+console.log('Built HOGWARTS BOOM ONLINE v16.8 (AAA Lobby · Mode Dropdown · Daily Quests & 7-Day Check-In · Balloon Skins & Footstep Trails · Standalone store.html · 4 Starters + 16 Unlockables · 4 Bosses · 777 Adventure · PC-Feel Mobile · PWA) into dist/ successfully.');

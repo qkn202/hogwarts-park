@@ -1,18 +1,23 @@
-// HOGWARTS BOOM ONLINE — Main Loop, 4-Starter Unlock Store, PC-Feel Mobile Steering, 8-Theme Audio, WS/SSE & PWA (v16.6)
+// HOGWARTS BOOM ONLINE — Main Loop, Daily Quests, Cosmetics, 4-Starter Store, PC-Feel Mobile Steering, 8-Theme Audio, WS/SSE & PWA (v16.8)
 import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID, TILE } from '../shared/catalog.mjs?v=15.1';
 import { MAPS } from '../shared/maps.mjs?v=15.1';
-import * as Engine from '../shared/boom-engine.mjs?v=16.4';
+import * as Engine from '../shared/boom-engine.mjs?v=16.8';
 import {
   createDynamicSwipeController,
   resolveBufferedTurn,
   dirToFlags
 } from '../shared/mobile-steer.mjs?v=16.5';
 import * as BoomSprites from './boom-sprites.js?v=16.2';
-import { BoomRenderer } from './boom-renderer.js?v=16.5';
+import { BoomRenderer } from './boom-renderer.js?v=16.8';
 import { BoomAudio } from './audio.js?v=16.1';
 import { BoomNetClient } from './net.js?v=15.1';
-import { BoomHUD } from './hud.js?v=16.7';
-import { getSafeSelectedCharId, grantMatchGalleonReward } from './store-manager.js?v=16.7';
+import { BoomHUD } from './hud.js?v=16.8';
+import {
+  getSafeSelectedCharId,
+  getEquippedCosmetics,
+  grantMatchGalleonReward
+} from './store-manager.js?v=16.8';
+import { recordMatchQuestStats } from './quest-manager.js?v=16.8';
 import { ADVENTURE_TOTAL_STAGES } from '../shared/adventure-data.mjs?v=15.1';
 import {
   loadAdventureProgress,
@@ -78,8 +83,28 @@ const state = {
     ultimateUntil: 0,
     remoteUntil: 0,
     throwUntil: 0
+  },
+  matchTelemetry: {
+    bombsPlaced: 0,
+    ultsCast: 0,
+    rescues: 0,
+    bossHits: 0
   }
 };
+
+function resetMatchTelemetry() {
+  state.matchTelemetry.bombsPlaced = 0;
+  state.matchTelemetry.ultsCast = 0;
+  state.matchTelemetry.rescues = 0;
+  state.matchTelemetry.bossHits = 0;
+}
+
+function syncRendererCosmetics() {
+  renderer.setPlayerCosmetics?.(getEquippedCosmetics());
+}
+syncRendererCosmetics();
+window.addEventListener('pageshow', () => syncRendererCosmetics());
+window.addEventListener('storage', () => syncRendererCosmetics());
 
 const keys = new Set();
 const touch = {
@@ -250,6 +275,17 @@ function processEvents(events = [], myId, map = null, snap = null) {
   const hasStreakForMe = events.some((e) => e.kind === 'killstreak' && (e.id === myId || !isMega));
 
   for (const ev of events) {
+    // Live Daily Quest telemetry counters (only count local player's actions)
+    if (ev.kind === 'place_bomb' && ev.id === myId) {
+      state.matchTelemetry.bombsPlaced += 1;
+    } else if (ev.kind === 'ult_cast' && ev.id === myId) {
+      state.matchTelemetry.ultsCast += 1;
+    } else if ((ev.kind === 'needle_escape' || ev.kind === 'shield_block') && ev.id === myId) {
+      state.matchTelemetry.rescues += 1;
+    } else if (ev.kind === 'boss_hit') {
+      state.matchTelemetry.bossHits += 1;
+    }
+
     const soundKind = ev.kind === 'barrel_boom'
       ? 'explode'
       : ev.kind === 'bumper_bounce'
@@ -401,6 +437,8 @@ const hud = new BoomHUD(renderer.atlas, {
     Engine.startMatch(room, { mode: 'adventure', adventureStage: stage, adventureRun: activeRun });
     state.localRoom = room;
     state.lastStatus = room.status;
+    resetMatchTelemetry();
+    syncRendererCosmetics();
     const map = MAPS[room.mapIndex] || MAPS[0];
     clearTouchNavigation();
     hud.setScreen('game');
@@ -438,6 +476,8 @@ const hud = new BoomHUD(renderer.atlas, {
     Engine.startMatch(room, { mode: 'adventure', adventureStage: nextStage, adventureRun: run });
     state.localRoom = room;
     state.lastStatus = room.status;
+    resetMatchTelemetry();
+    syncRendererCosmetics();
     hud.resetMatchState();
     const map = MAPS[room.mapIndex] || MAPS[0];
     audio.setTheme(resolveAudioTheme(map.theme));
@@ -461,6 +501,8 @@ const hud = new BoomHUD(renderer.atlas, {
     state.localRoom.lobbyPlayers = state.localRoom.lobbyPlayers.filter((p) => !p.isBot);
     Engine.startMatch(state.localRoom, { mode: 'adventure', adventureStage: curStage, adventureRun: run });
     state.lastStatus = state.localRoom.status;
+    resetMatchTelemetry();
+    syncRendererCosmetics();
     hud.resetMatchState();
     hud.el.endModal.hidden = true;
     const map = MAPS[state.localRoom.mapIndex] || MAPS[0];
@@ -488,6 +530,8 @@ const hud = new BoomHUD(renderer.atlas, {
     Engine.startMatch(room, { mode, mapIndex, bossId });
     state.localRoom = room;
     state.lastStatus = room.status;
+    resetMatchTelemetry();
+    syncRendererCosmetics();
     const map = MAPS[room.mapIndex] || MAPS[0];
     clearTouchNavigation();
     hud.setScreen('game');
@@ -631,6 +675,8 @@ const hud = new BoomHUD(renderer.atlas, {
     state.localRoom.lobbyPlayers = state.localRoom.lobbyPlayers.filter((p) => !p.isBot);
     Engine.startMatch(state.localRoom, { mode, mapIndex, bossId });
     state.lastStatus = state.localRoom.status;
+    resetMatchTelemetry();
+    syncRendererCosmetics();
     hud.resetMatchState();
     hud.el.endModal.hidden = true;
     audio.setMusicPlaying(true);
@@ -727,6 +773,8 @@ net.onSnapshot = (snap) => {
   } else {
     if (snap.status === 'countdown' && state.lastStatus !== 'countdown') {
       resetSpectate();
+      resetMatchTelemetry();
+      syncRendererCosmetics();
       clearTouchNavigation();
       renderer.resetInterpolation?.();
       hud.resetMatchEffects();
@@ -749,7 +797,18 @@ net.onSnapshot = (snap) => {
         rescues: me?.rescues || 0,
         bossDamage: me?.bossDamage || 0
       });
+      const qRes = recordMatchQuestStats({
+        matchesPlayed: 1,
+        wins: didWin ? 1 : 0,
+        kills: me?.kills || 0,
+        bombsPlaced: state.matchTelemetry.bombsPlaced,
+        ultsCast: state.matchTelemetry.ultsCast,
+        bossHits: (me?.bossDamage || 0) + state.matchTelemetry.bossHits,
+        rescues: (me?.rescues || 0) + state.matchTelemetry.rescues
+      });
+      reward.newlyCompletedQuests = qRes.newlyCompleted;
       hud.refreshStoreState();
+      hud.refreshQuestState?.();
       hud.showEndModal(snap, state.myId, reward);
       audio.setMusicPlaying(false);
     } else if (snap.status === 'finished') {
@@ -1493,16 +1552,40 @@ function loop(now) {
           audio.playMatchEnd(didWin);
           if (didWin) {
             const prog = recordAdventureClear(adv.stage, adv.starsEarned, adv.stageScore, adv.score);
+            const isBossStg = Boolean(adv.isBossStage || adv.stage % 7 === 0);
             const reward = grantMatchGalleonReward({
               mode: 'adventure',
               didWin: true,
               starsEarned: adv.starsEarned,
-              isBossStage: Boolean(adv.isBossStage || adv.stage % 7 === 0)
+              isBossStage: isBossStg
             });
+            const meAdv = (sEnd.players || []).find((p) => p.id === state.myId);
+            const qRes = recordMatchQuestStats({
+              matchesPlayed: 1,
+              wins: 1,
+              kills: (meAdv?.kills || 0) + (adv.monstersDefeated || 0),
+              bombsPlaced: state.matchTelemetry.bombsPlaced,
+              ultsCast: state.matchTelemetry.ultsCast,
+              bossHits: (isBossStg ? 1 : 0) + (meAdv?.bossDamage || 0) + state.matchTelemetry.bossHits,
+              advClears: 1,
+              rescues: (meAdv?.rescues || 0) + state.matchTelemetry.rescues
+            });
+            reward.newlyCompletedQuests = qRes.newlyCompleted;
             hud.refreshStoreState();
+            hud.refreshQuestState?.();
             const buffs = rollBuffChoices(prog.activeRun, adv.stage, adv.lives, adv.maxLives);
             hud.showAdventureClearDialog(sEnd, buffs, reward);
           } else {
+            const meAdv = (sEnd.players || []).find((p) => p.id === state.myId);
+            recordMatchQuestStats({
+              matchesPlayed: 1,
+              kills: (meAdv?.kills || 0) + (adv.monstersDefeated || 0),
+              bombsPlaced: state.matchTelemetry.bombsPlaced,
+              ultsCast: state.matchTelemetry.ultsCast,
+              bossHits: (meAdv?.bossDamage || 0) + state.matchTelemetry.bossHits,
+              rescues: (meAdv?.rescues || 0) + state.matchTelemetry.rescues
+            });
+            hud.refreshQuestState?.();
             hud.showAdventureFailDialog(sEnd);
           }
         } else {
@@ -1516,7 +1599,18 @@ function loop(now) {
             rescues: me?.rescues || 0,
             bossDamage: me?.bossDamage || 0
           });
+          const qRes = recordMatchQuestStats({
+            matchesPlayed: 1,
+            wins: didWin ? 1 : 0,
+            kills: me?.kills || 0,
+            bombsPlaced: state.matchTelemetry.bombsPlaced,
+            ultsCast: state.matchTelemetry.ultsCast,
+            bossHits: (me?.bossDamage || 0) + state.matchTelemetry.bossHits,
+            rescues: (me?.rescues || 0) + state.matchTelemetry.rescues
+          });
+          reward.newlyCompletedQuests = qRes.newlyCompleted;
           hud.refreshStoreState();
+          hud.refreshQuestState?.();
           hud.showEndModal(sEnd, state.myId, reward);
         }
       }

@@ -15,12 +15,19 @@ import {
   isCharacterUnlocked,
   getUnlockedCharacters,
   getOrderedRosterForDock
-} from '../shared/store-catalog.mjs?v=16.7';
+} from '../shared/store-catalog.mjs?v=16.8';
 import {
   loadStoreState,
   getSafeSelectedCharId,
+  getEquippedCosmetics,
   saveSelectedCharId
-} from './store-manager.js?v=16.7';
+} from './store-manager.js?v=16.8';
+import {
+  getQuestDashboardData,
+  claimTodayCheckIn,
+  claimDailyQuest,
+  claimAllClearBonus
+} from './quest-manager.js?v=16.8';
 import { MAPS } from '../shared/maps.mjs?v=15.1';
 import {
   ADVENTURE_TOTAL_STAGES,
@@ -286,7 +293,20 @@ export class BoomHUD {
       gameView: document.getElementById('screen-game'),
       endModal: document.getElementById('screen-end'),
       endModalBox: document.querySelector('#screen-end .end-modal'),
-      // Store & Wallet controls
+      // Store, Wallet & Daily Quests controls
+      btnQuestsOpen: document.getElementById('btn-quests-open'),
+      questBadgeCount: document.getElementById('quest-badge-count'),
+      questDialog: document.getElementById('quest-dialog'),
+      questWalletAmount: document.getElementById('quest-wallet-amount'),
+      questStreakBadge: document.getElementById('quest-streak-badge'),
+      questCheckinGrid: document.getElementById('quest-checkin-grid'),
+      btnClaimCheckin: document.getElementById('btn-claim-checkin'),
+      questDateLabel: document.getElementById('quest-date-label'),
+      questDailyList: document.getElementById('quest-daily-list'),
+      questBonusFill: document.getElementById('quest-bonus-fill'),
+      questBonusLabel: document.getElementById('quest-bonus-label'),
+      btnClaimQuestBonus: document.getElementById('btn-claim-quest-bonus'),
+      questToast: document.getElementById('quest-toast'),
       btnWalletOpen: document.getElementById('btn-wallet-open'),
       lobbyWalletAmount: document.getElementById('lobby-wallet-amount'),
       btnStoreOpen: document.getElementById('btn-store-open'),
@@ -310,6 +330,7 @@ export class BoomHUD {
       btnStoreDlgVault: document.getElementById('btn-store-dlg-vault'),
       btnStoreDlgConfirm: document.getElementById('btn-store-dlg-confirm'),
       // Menu controls
+      modeSelect: document.getElementById('game-mode-select'),
       charRosterSection: document.getElementById('char-roster-section'),
       charAvatarHalf: document.getElementById('char-avatar-half'),
       charAvatarCanvas: document.getElementById('char-avatar-canvas'),
@@ -557,31 +578,45 @@ export class BoomHUD {
 
   setActiveModeTab(mode) {
     this.selectedMode = mode;
+    if (this.el.modeSelect) {
+      this.el.modeSelect.value = mode;
+      this.el.modeSelect.dataset.mode = mode;
+    }
     document.querySelectorAll('.mode-tab').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   }
 
+  handleModeChange(nextMode) {
+    if (!nextMode) return;
+    this.setActiveModeTab(nextMode);
+    if (this.selectedMode === 'boss') {
+      const boss = BOSS_BY_ID[this.selectedBossId] || BOSSES[0];
+      this.selectedMapIndex = boss.defaultMapIndex;
+      this.updateMapHighlight();
+    } else if (this.selectedMode === 'royale' && this.selectedMapIndex < 4) {
+      this.selectedMapIndex = 4;
+      this.updateMapHighlight();
+    } else if ((this.selectedMode === 'ffa' || this.selectedMode === 'team') && MAPS[this.selectedMapIndex]?.isMega) {
+      this.selectedMapIndex = 0;
+      this.updateMapHighlight();
+    } else if (this.selectedMode === 'adventure') {
+      this.refreshAdventureMenu();
+    } else if (this.selectedMode === 'online' && this.el.onlineLobbyBox.hidden) {
+      this.onlineMode = MAPS[this.selectedMapIndex]?.isMega ? 'royale' : 'ffa';
+    }
+    this.syncModeUI();
+    if (this.selectedMode === 'online') this.cb.onRefreshRooms();
+  }
+
   buildMenu() {
-    document.querySelectorAll('.mode-tab').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.setActiveModeTab(btn.dataset.mode);
-        if (this.selectedMode === 'boss') {
-          const boss = BOSS_BY_ID[this.selectedBossId] || BOSSES[0];
-          this.selectedMapIndex = boss.defaultMapIndex;
-          this.updateMapHighlight();
-        } else if (this.selectedMode === 'royale' && this.selectedMapIndex < 4) {
-          this.selectedMapIndex = 4;
-          this.updateMapHighlight();
-        } else if ((this.selectedMode === 'ffa' || this.selectedMode === 'team') && MAPS[this.selectedMapIndex]?.isMega) {
-          this.selectedMapIndex = 0;
-          this.updateMapHighlight();
-        } else if (this.selectedMode === 'adventure') {
-          this.refreshAdventureMenu();
-        } else if (this.selectedMode === 'online' && this.el.onlineLobbyBox.hidden) {
-          this.onlineMode = MAPS[this.selectedMapIndex]?.isMega ? 'royale' : 'ffa';
-        }
-        this.syncModeUI();
-        if (this.selectedMode === 'online') this.cb.onRefreshRooms();
+    if (this.el.modeSelect) {
+      this.el.modeSelect.value = this.selectedMode;
+      this.el.modeSelect.dataset.mode = this.selectedMode;
+      this.el.modeSelect.addEventListener('change', () => {
+        this.handleModeChange(this.el.modeSelect.value);
       });
+    }
+    document.querySelectorAll('.mode-tab').forEach((btn) => {
+      btn.addEventListener('click', () => this.handleModeChange(btn.dataset.mode));
     });
 
     if (this.el.bossPickerBar) {
@@ -818,8 +853,10 @@ export class BoomHUD {
     }
     if (this.el.advClearReward) {
       if (reward && reward.amount > 0) {
+        const questCount = reward.newlyCompletedQuests?.length || 0;
+        const questNote = questCount > 0 ? ` · 🎯 Xong ${questCount} Nhiệm Vụ Ngày!` : '';
         this.el.advClearReward.hidden = false;
-        this.el.advClearReward.textContent = `🪙 +${reward.amount.toLocaleString('vi-VN')} Galleon · ${reward.label}`;
+        this.el.advClearReward.textContent = `🪙 +${reward.amount.toLocaleString('vi-VN')} Galleon · ${reward.label}${questNote}`;
       } else {
         this.el.advClearReward.hidden = true;
       }
@@ -933,9 +970,200 @@ export class BoomHUD {
     const bal = (this.storeState?.galleons || 0).toLocaleString('vi-VN');
     const unlockedCount = this.storeState?.unlockedChars?.length || 4;
     if (this.el.lobbyWalletAmount) this.el.lobbyWalletAmount.textContent = bal;
+    if (this.el.questWalletAmount) this.el.questWalletAmount.textContent = bal;
     if (this.el.heroUnlockPill) {
       this.el.heroUnlockPill.textContent = `🔓 ${unlockedCount}/${CHARACTERS.length} · 🛒`;
     }
+  }
+
+  // ==================== DAILY QUESTS & 7-DAY HOGWARTS CHECK-IN ====================
+
+  refreshQuestState() {
+    const data = getQuestDashboardData();
+    if (this.el.questBadgeCount) {
+      if (data.claimableCount > 0) {
+        this.el.questBadgeCount.textContent = String(data.claimableCount);
+        this.el.questBadgeCount.hidden = false;
+      } else {
+        this.el.questBadgeCount.hidden = true;
+      }
+    }
+    if (this.el.btnQuestsOpen) {
+      this.el.btnQuestsOpen.classList.toggle('has-claimable', data.claimableCount > 0);
+    }
+    if (this.el.questDialog?.open) {
+      this.renderQuestDialog(data);
+    }
+    return data;
+  }
+
+  showQuestToast(msg) {
+    if (!this.el.questToast) return;
+    this.el.questToast.textContent = msg;
+    clearTimeout(this._questToastTimer);
+    this._questToastTimer = setTimeout(() => {
+      if (this.el.questToast) this.el.questToast.textContent = '';
+    }, 3600);
+  }
+
+  playQuestChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      [587.33, 739.99, 880, 1174.66].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        const t = ctx.currentTime + i * 0.06;
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.10, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.24);
+      });
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
+    } catch (_) {}
+  }
+
+  openQuestDialog() {
+    const dlg = this.el.questDialog;
+    if (!dlg) return;
+    this.refreshStoreState();
+    this.renderQuestDialog(getQuestDashboardData());
+    if (!dlg.open) {
+      dlg.returnValue = '';
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+      else dlg.setAttribute('open', '');
+    }
+  }
+
+  renderQuestDialog(data = getQuestDashboardData()) {
+    this.syncWalletUI();
+    const { checkIn, daily, rewardsSchedule, todayKey } = data;
+
+    if (this.el.questStreakBadge) {
+      const cycleSuffix = checkIn.cyclesCompleted > 0 ? ` · ${checkIn.cyclesCompleted} vòng` : '';
+      this.el.questStreakBadge.textContent = `🔥 Chuỗi ${checkIn.streak} ngày${cycleSuffix}`;
+    }
+
+    if (this.el.btnClaimCheckin) {
+      if (checkIn.canClaimToday && checkIn.todayReward) {
+        this.el.btnClaimCheckin.disabled = false;
+        this.el.btnClaimCheckin.textContent = `🎁 Điểm Danh Ngày ${checkIn.nextDay} (+${checkIn.todayReward.galleons} 🪙)`;
+      } else {
+        this.el.btnClaimCheckin.disabled = true;
+        this.el.btnClaimCheckin.textContent = `✓ Đã điểm danh hôm nay (Ngày ${checkIn.claimedDaysInCycle}/7)`;
+      }
+    }
+
+    if (this.el.questCheckinGrid) {
+      this.el.questCheckinGrid.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      for (const item of rewardsSchedule) {
+        const isClaimed = item.day <= checkIn.claimedDaysInCycle;
+        const isToday = checkIn.canClaimToday && item.day === checkIn.nextDay;
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = `checkin-day-card${item.isGrand ? ' is-grand' : ''}${isClaimed ? ' is-claimed' : ''}${isToday ? ' is-today' : ''}`;
+        tile.disabled = !isToday;
+        tile.innerHTML = `
+          <span class="checkin-day-num">Ngày ${item.day}</span>
+          <span class="checkin-day-ico" aria-hidden="true">${escHtml(item.emoji)}</span>
+          <strong class="checkin-day-amt">+${item.galleons} 🪙</strong>
+          <span class="checkin-day-state">${isClaimed ? '✓ Đã nhận' : isToday ? 'Nhận ngay' : escHtml(item.title)}</span>
+        `;
+        if (isToday) {
+          tile.addEventListener('click', () => this.handleClaimCheckIn());
+        }
+        frag.appendChild(tile);
+      }
+      this.el.questCheckinGrid.appendChild(frag);
+    }
+
+    if (this.el.questDateLabel) {
+      this.el.questDateLabel.textContent = `Ngày ${todayKey} · Hoàn thành trong Offline, Phiêu Lưu 777 hoặc Online đều được cộng tiến độ!`;
+    }
+
+    if (this.el.questDailyList) {
+      this.el.questDailyList.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      for (const q of daily.items) {
+        const pct = Math.min(100, Math.round((q.progress / Math.max(1, q.target)) * 100));
+        const row = document.createElement('article');
+        row.className = `daily-quest-row${q.claimed ? ' is-claimed' : q.canClaim ? ' is-ready' : ''}`;
+        row.style.setProperty('--q-accent', q.accent || '#38bdf8');
+        row.innerHTML = `
+          <span class="daily-quest-ico" aria-hidden="true">${escHtml(q.emoji)}</span>
+          <div class="daily-quest-body">
+            <div class="daily-quest-top">
+              <strong>${escHtml(q.title)}</strong>
+              <span class="daily-quest-count">${q.progress} / ${q.target}</span>
+            </div>
+            <p class="daily-quest-desc">${escHtml(q.desc)}</p>
+            <div class="quest-progress-track"><span class="quest-progress-fill" style="inline-size:${pct}%"></span></div>
+          </div>
+          <div class="daily-quest-cta">
+            <button type="button" class="quest-claim-btn${q.canClaim ? ' ready' : q.claimed ? ' claimed' : ''}" data-claim-quest="${escHtml(q.id)}" ${q.canClaim ? '' : 'disabled'}>
+              ${q.claimed ? '✓ Đã nhận' : q.canClaim ? `✨ Nhận +${q.reward} 🪙` : `🪙 +${q.reward}`}
+            </button>
+          </div>
+        `;
+        if (q.canClaim) {
+          row.querySelector('[data-claim-quest]')?.addEventListener('click', () => this.handleClaimDailyQuest(q.id));
+        }
+        frag.appendChild(row);
+      }
+      this.el.questDailyList.appendChild(frag);
+    }
+
+    const bonusPct = Math.round((daily.completedCount / Math.max(1, daily.totalCount)) * 100);
+    if (this.el.questBonusFill) this.el.questBonusFill.style.inlineSize = `${bonusPct}%`;
+    if (this.el.questBonusLabel) {
+      this.el.questBonusLabel.textContent = daily.bonusClaimed
+        ? '🎉 Bạn đã mở Rương Hoàn Thành 3/3 hôm nay!'
+        : daily.canClaimBonus
+          ? '✨ Đã đủ 3/3 nhiệm vụ — bấm nhận ngay +250 Galleon!'
+          : `Tiến độ hôm nay: ${daily.completedCount} / ${daily.totalCount} nhiệm vụ hoàn thành`;
+    }
+    if (this.el.btnClaimQuestBonus) {
+      this.el.btnClaimQuestBonus.disabled = !daily.canClaimBonus;
+      this.el.btnClaimQuestBonus.textContent = daily.bonusClaimed
+        ? '✓ Đã mở rương'
+        : daily.canClaimBonus
+          ? `👑 Mở +${daily.bonusReward} 🪙`
+          : `🔒 ${daily.completedCount}/${daily.totalCount}`;
+    }
+  }
+
+  handleClaimCheckIn() {
+    const res = claimTodayCheckIn();
+    if (!res.ok) return;
+    this.playQuestChime();
+    this.refreshStoreState();
+    this.refreshQuestState();
+    this.showQuestToast(`🎁 Điểm danh Ngày ${res.day} thành công! Nhận +${res.reward.toLocaleString('vi-VN')} Galleon!`);
+  }
+
+  handleClaimDailyQuest(questId) {
+    const res = claimDailyQuest(questId);
+    if (!res.ok) return;
+    this.playQuestChime();
+    this.refreshStoreState();
+    this.refreshQuestState();
+    this.showQuestToast(`✨ Hoàn thành "${res.quest.title}"! Nhận +${res.reward.toLocaleString('vi-VN')} Galleon!`);
+  }
+
+  handleClaimQuestBonus() {
+    const res = claimAllClearBonus();
+    if (!res.ok) return;
+    this.playQuestChime();
+    this.refreshStoreState();
+    this.refreshQuestState();
+    this.showQuestToast(`👑 Đã mở Rương Hoàn Thành 3/3! Nhận +${res.reward.toLocaleString('vi-VN')} Galleon!`);
   }
 
   openStore({ tab = null, focusCharId = null } = {}) {
@@ -1072,6 +1300,20 @@ export class BoomHUD {
       `
       : '';
 
+    const eqCos = getEquippedCosmetics(this.storeState);
+    const cosHtml = `
+      <div class="aaa-cosmetics-strip" aria-label="Trang bị Skin Bóng Nước &amp; Vệt Bước Chân">
+        <a href="./store.html?tab=balloons" class="aaa-cos-pill" style="--cos-col:${escHtml(eqCos.balloon.accent)}" title="Đổi Skin Bóng Nước tại Cửa Hàng Hẻm Xéo">
+          <span aria-hidden="true">${escHtml(eqCos.balloon.emoji)}</span>
+          <span>${escHtml(eqCos.balloon.name)}</span>
+        </a>
+        <a href="./store.html?tab=trails" class="aaa-cos-pill" style="--cos-col:${escHtml(eqCos.trail.accent)}" title="Đổi Vệt Bước Chân tại Cửa Hàng Hẻm Xéo">
+          <span aria-hidden="true">${escHtml(eqCos.trail.emoji)}</span>
+          <span>${escHtml(eqCos.trail.name)}</span>
+        </a>
+      </div>
+    `;
+
     this.el.charSpotlight.innerHTML = `
       <div class="char-stats">
         <span><em class="s-lbl">💧 BÓNG</em> ${bar(c.start.bombs, c.max.bombs)}</span>
@@ -1080,6 +1322,7 @@ export class BoomHUD {
       </div>
       ${ultHtml}
       ${extraChips.length ? `<div class="char-stat-extras">${extraChips.join('')}</div>` : ''}
+      ${cosHtml}
     `;
     this.updateLaunchSummary();
   }
@@ -1665,8 +1908,42 @@ export class BoomHUD {
       });
     }
 
+    // Native <dialog> Daily Quests & 7-Day Check-In
+    if (this.el.btnQuestsOpen) {
+      this.el.btnQuestsOpen.addEventListener('click', () => this.openQuestDialog());
+    }
+    if (this.el.btnClaimCheckin) {
+      this.el.btnClaimCheckin.addEventListener('click', () => this.handleClaimCheckIn());
+    }
+    if (this.el.btnClaimQuestBonus) {
+      this.el.btnClaimQuestBonus.addEventListener('click', () => this.handleClaimQuestBonus());
+    }
+    if (this.el.questDialog && typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (ev) => {
+        const r = this.el.questDialog.getBoundingClientRect();
+        return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      this.el.questDialog.addEventListener('pointerdown', (ev) => { pressedOutside = outside(ev); });
+      this.el.questDialog.addEventListener('pointerup', (ev) => {
+        if (pressedOutside && outside(ev)) this.el.questDialog.close();
+        pressedOutside = false;
+      });
+    }
+    window.addEventListener('pageshow', () => {
+      this.refreshStoreState();
+      this.refreshQuestState();
+      this.renderCharSpotlight();
+    });
+    window.addEventListener('storage', () => {
+      this.refreshStoreState();
+      this.refreshQuestState();
+      this.renderCharSpotlight();
+    });
+    this.refreshQuestState();
+
     // Reset returnValue on close per Modern Web Guidance!
-    for (const dlg of [this.el.advClearDialog, this.el.advFailDialog, this.el.controlsDialog, this.el.storePurchaseDialog]) {
+    for (const dlg of [this.el.advClearDialog, this.el.advFailDialog, this.el.controlsDialog, this.el.questDialog, this.el.storePurchaseDialog]) {
       if (!dlg) continue;
       dlg.addEventListener('close', () => {
         dlg.returnValue = '';
@@ -2097,6 +2374,7 @@ export class BoomHUD {
       this.closeAdventureDialogs();
       if (name === 'menu') {
         this.refreshStoreState();
+        this.refreshQuestState();
         this.renderCharGrid();
         this.updateCharHighlight({ scrollToActive: true, instantScroll: true });
         if (this.selectedMode === 'adventure') this.refreshAdventureMenu();
@@ -2815,8 +3093,10 @@ export class BoomHUD {
     this.el.endTitle.textContent = snap.winnerText || 'KẾT THÚC TRẬN ĐẤU';
     if (this.el.endRewardBanner) {
       if (reward && reward.amount > 0) {
+        const questCount = reward.newlyCompletedQuests?.length || 0;
+        const questNote = questCount > 0 ? ` · 🎯 Hoàn thành ${questCount} Nhiệm Vụ Ngày!` : '';
         this.el.endRewardBanner.hidden = false;
-        this.el.endRewardBanner.textContent = `🪙 +${reward.amount.toLocaleString('vi-VN')} Galleon · ${reward.label}`;
+        this.el.endRewardBanner.textContent = `🪙 +${reward.amount.toLocaleString('vi-VN')} Galleon · ${reward.label}${questNote}`;
       } else {
         this.el.endRewardBanner.hidden = true;
       }

@@ -2540,3 +2540,190 @@ test('v16.6 Store & 4-Starter Lock: only Harry, Hermione, Ron & Dobby unlocked i
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v16.8 Daily Quests & 7-Day Check-In: deterministic rotation, 7-day cycle streak, quest progress & 3/3 bonus chest', async () => {
+  const dq = await import('../boom/shared/daily-quests.mjs');
+  const {
+    CHECKIN_REWARDS,
+    DAILY_BONUS_REWARD,
+    DAILY_QUEST_BY_ID,
+    diffCalendarDays,
+    getDailyQuestsForDate,
+    createDefaultQuestState,
+    normalizeQuestState,
+    getCheckInStatus,
+    claimDailyCheckIn,
+    applyQuestProgress,
+    claimQuestReward,
+    getDailyQuestSummary,
+    claimDailyBonusChest,
+    countClaimableRewards
+  } = dq;
+
+  assert.equal(CHECKIN_REWARDS.length, 7, '7-day check-in schedule defined');
+  assert.equal(diffCalendarDays('2026-12-08', '2026-12-09'), 1);
+  assert.equal(diffCalendarDays('2026-12-31', '2027-01-01'), 1, 'Year rollover diff === 1');
+  assert.equal(diffCalendarDays('2026-12-08', '2026-12-10'), 2);
+
+  // 1. Deterministic 3-quest rotation across 3 distinct metrics
+  const dayA = getDailyQuestsForDate('2026-12-08');
+  const dayA2 = getDailyQuestsForDate('2026-12-08');
+  assert.equal(dayA.length, 3);
+  assert.deepEqual(dayA.map((q) => q.id), dayA2.map((q) => q.id));
+  assert.equal(new Set(dayA.map((q) => q.metric)).size, 3, 'All 3 daily quests track distinct metrics');
+
+  // 2. Fresh state starts with 1 claimable reward (Day 1 check-in)
+  let qState = createDefaultQuestState('2026-12-08');
+  assert.equal(countClaimableRewards(qState, '2026-12-08'), 1);
+
+  // 3. Consecutive 7-day check-in cycle + same-day double-claim guard + Cycle 2 Day 1 rollover
+  const days = ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14'];
+  let totalCheckInGold = 0;
+  for (let i = 0; i < days.length; i++) {
+    const res = claimDailyCheckIn(qState, days[i]);
+    assert.equal(res.ok, true, `Day ${i + 1} claim succeeds`);
+    assert.equal(res.day, i + 1);
+    assert.equal(res.streak, i + 1);
+    totalCheckInGold += res.reward;
+    qState = res.state;
+    // Same-day repeat claim blocked
+    const dup = claimDailyCheckIn(qState, days[i]);
+    assert.equal(dup.ok, false);
+    assert.equal(dup.reason, 'already_claimed_today');
+  }
+  assert.equal(totalCheckInGold, 2690, 'Full 7-day cycle pays 2,690 Galleons');
+  assert.equal(qState.checkIn.cyclesCompleted, 1);
+
+  // Day 8 consecutive starts Cycle 2 at Day 1 while preserving streak = 8
+  const day8Status = getCheckInStatus(qState, '2026-12-15');
+  assert.equal(day8Status.canClaimToday, true);
+  assert.equal(day8Status.nextDay, 1);
+  assert.equal(day8Status.claimedDaysInCycle, 0);
+  const day8Claim = claimDailyCheckIn(qState, '2026-12-15');
+  assert.equal(day8Claim.ok, true);
+  assert.equal(day8Claim.day, 1);
+  assert.equal(day8Claim.streak, 8);
+  qState = day8Claim.state;
+
+  // Missing a day (jumping from 12-15 to 12-17) gracefully resets streak to Day 1
+  const missedStatus = getCheckInStatus(qState, '2026-12-17');
+  assert.equal(missedStatus.canClaimToday, true);
+  assert.equal(missedStatus.nextDay, 1);
+  assert.equal(missedStatus.streak, 0);
+
+  // 4. Quest progress, completion, claim & 3/3 Bonus Chest
+  const today = '2026-12-15';
+  const summary0 = getDailyQuestSummary(qState, today);
+  assert.equal(summary0.completedCount, 0);
+  assert.equal(claimDailyBonusChest(qState, today).ok, false, 'Bonus chest locked before 3/3 completion');
+
+  // Satisfy all 3 quests on this date via telemetry deltas
+  const deltas = {};
+  for (const q of summary0.items) {
+    deltas[q.metric] = q.target + 5; // tests capping at target
+  }
+  const prog = applyQuestProgress(qState, deltas, today);
+  assert.equal(prog.changed, true);
+  assert.equal(prog.newlyCompleted.length, 3);
+  qState = prog.state;
+  assert.equal(countClaimableRewards(qState, today), 4, '3 completed quests + 1 bonus chest claimable');
+
+  for (const entry of qState.quests) {
+    const def = DAILY_QUEST_BY_ID[entry.id];
+    assert.equal(entry.progress, def.target, 'Quest progress capped exactly at target');
+    const cRes = claimQuestReward(qState, entry.id, today);
+    assert.equal(cRes.ok, true);
+    assert.equal(cRes.reward, def.reward);
+    qState = cRes.state;
+    // Double claim rejected
+    assert.equal(claimQuestReward(qState, entry.id, today).ok, false);
+  }
+
+  const bonusRes = claimDailyBonusChest(qState, today);
+  assert.equal(bonusRes.ok, true);
+  assert.equal(bonusRes.reward, DAILY_BONUS_REWARD);
+  qState = bonusRes.state;
+  assert.equal(countClaimableRewards(qState, today), 0, 'All rewards claimed for today');
+
+  // Next calendar day resets quests to 0/3 while preserving check-in streak!
+  const nextDayState = normalizeQuestState(qState, '2026-12-16');
+  assert.equal(nextDayState.dateKey, '2026-12-16');
+  assert.equal(nextDayState.quests.every((q) => q.progress === 0 && !q.claimed), true);
+  assert.equal(nextDayState.bonusClaimed, false);
+  assert.equal(nextDayState.checkIn.streak, 8, 'Check-in streak preserved across daily quest reset');
+});
+
+test('v16.8 Cosmetics Store (Balloon Skins & Footstep Trails) & Engine snapshot splash ownerId', async () => {
+  const store = await import('../boom/shared/store-catalog.mjs');
+  const {
+    BALLOON_SKINS,
+    TRAIL_SKINS,
+    DEFAULT_BALLOON_ID,
+    DEFAULT_TRAIL_ID,
+    createDefaultStoreState,
+    normalizeStoreState,
+    isBalloonUnlocked,
+    isTrailUnlocked,
+    resolveEquippedBalloonId,
+    resolveEquippedTrailId,
+    purchaseBalloonSkin,
+    purchaseTrailSkin,
+    addGalleons
+  } = store;
+
+  assert.equal(BALLOON_SKINS.length, 7, '7 Balloon Skins (1 starter + 6 unlockables)');
+  assert.equal(TRAIL_SKINS.length, 6, '6 Footstep Trails (1 starter + 5 unlockables)');
+
+  // 1. Default & v1->v2 migration safety
+  const legacyV1 = { version: 1, galleons: 900, unlockedChars: ['harry', 'hermione', 'ron', 'dobby'], selectedCharId: 'ron' };
+  const migrated = normalizeStoreState(legacyV1);
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.galleons, 900);
+  assert.equal(migrated.selectedCharId, 'ron');
+  assert.deepEqual(migrated.unlockedBalloons, [DEFAULT_BALLOON_ID]);
+  assert.equal(migrated.selectedBalloonId, DEFAULT_BALLOON_ID);
+  assert.deepEqual(migrated.unlockedTrails, [DEFAULT_TRAIL_ID]);
+  assert.equal(migrated.selectedTrailId, DEFAULT_TRAIL_ID);
+  assert.equal(resolveEquippedBalloonId(migrated, 'phoenix'), DEFAULT_BALLOON_ID);
+  assert.equal(resolveEquippedTrailId(migrated, 'galleon_shower'), DEFAULT_TRAIL_ID);
+
+  // 2. Insufficient Galleons guard on Legendary Phoenix Balloon (1,300)
+  const init = createDefaultStoreState();
+  const failBal = purchaseBalloonSkin(init, 'phoenix');
+  assert.equal(failBal.ok, false);
+  assert.equal(failBal.reason, 'insufficient_galleons');
+  assert.equal(failBal.missing, 800);
+
+  // 3. Fund wallet -> purchase Phoenix Balloon & Galleon Shower Trail -> auto-equipped + no double charge
+  const funded = addGalleons(init, 2500).state;
+  const buyBal = purchaseBalloonSkin(funded, 'phoenix');
+  assert.equal(buyBal.ok, true);
+  assert.equal(buyBal.spent, 1300);
+  assert.equal(isBalloonUnlocked(buyBal.state, 'phoenix'), true);
+  assert.equal(buyBal.state.selectedBalloonId, 'phoenix');
+  assert.equal(purchaseBalloonSkin(buyBal.state, 'phoenix').reason, 'already_unlocked');
+
+  const buyTrl = purchaseTrailSkin(buyBal.state, 'galleon_shower');
+  assert.equal(buyTrl.ok, true);
+  assert.equal(buyTrl.spent, 1200);
+  assert.equal(isTrailUnlocked(buyTrl.state, 'galleon_shower'), true);
+  assert.equal(buyTrl.state.selectedTrailId, 'galleon_shower');
+  assert.equal(buyTrl.state.galleons, 500, 'Exact remaining balance: 3000 - 1300 - 1200 = 500');
+  assert.equal(purchaseTrailSkin(buyTrl.state, 'galleon_shower').reason, 'already_unlocked');
+
+  // 4. Engine snapshot includes additive ownerId on splashes for per-player Balloon Skin splash rendering
+  const Engine = await import('../boom/shared/boom-engine.mjs');
+  const room = Engine.createBoomRoom({ mode: 'ffa', mapIndex: 0, online: false, seed: 42 });
+  Engine.addLobbyPlayer(room, { id: 'p1', name: 'Harry', charId: 'harry' });
+  Engine.startMatch(room, { mode: 'ffa', mapIndex: 0 });
+  room.status = 'playing';
+  Engine.setPlayerInput(room, 'p1', { bomb: true });
+  Engine.tick(room, Engine.DT);
+  Engine.setPlayerInput(room, 'p1', { bomb: false });
+  assert.ok(room.bombs.length >= 1, 'Player placed a bomb');
+  room.bombs[0].fuse = 0.01;
+  Engine.tick(room, Engine.DT);
+  const snap = Engine.getSnapshot(room, true);
+  assert.ok(snap.splashes.length >= 1, 'Bomb detonated into splashes');
+  assert.equal(snap.splashes[0].ownerId, 'p1', 'Snapshot splash carries additive ownerId matching bomb owner');
+});

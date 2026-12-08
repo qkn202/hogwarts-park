@@ -1,10 +1,12 @@
-// HOGWARTS BOOM ONLINE — Character Unlock Economy & Diagon Alley Store Catalog (Shared ESM, v16.6)
-// Pure, DOM-free module shared by client UI & automated Node tests.
+// HOGWARTS BOOM ONLINE — Character, Cosmetic Skin & Diagon Alley Store Catalog (Shared ESM, v16.8)
+// Pure, DOM-free module shared by client UI, Renderer & automated Node tests.
 import { CHARACTERS, CHAR_BY_ID } from './catalog.mjs?v=15.1';
 
 // Exactly 4 starter characters free & selectable at game start: Harry, Hermione, Ron, Dobby (Gia tinh)
 export const STARTER_CHAR_IDS = Object.freeze(['harry', 'hermione', 'ron', 'dobby']);
 export const STARTER_CHAR_SET = new Set(STARTER_CHAR_IDS);
+export const DEFAULT_BALLOON_ID = 'classic';
+export const DEFAULT_TRAIL_ID = 'none';
 export const STARTING_GALLEONS = 500;
 
 export const RARITY_META = Object.freeze({
@@ -108,12 +110,255 @@ const packMap = Object.create(null);
 for (const p of GALLEON_PACKS) packMap[p.id] = p;
 export const GALLEON_PACK_BY_ID = Object.freeze(packMap);
 
+// ===================== BALLOON SKINS (DIAGON ALLEY COSMETICS v16.8) =====================
+export const BALLOON_SKINS = Object.freeze([
+  Object.freeze({
+    id: 'classic',
+    name: 'Bóng Nước Hogwarts',
+    rarity: 'starter',
+    price: 0,
+    isStarter: true,
+    emoji: '💧',
+    badge: 'Mặc Định',
+    desc: 'Bóng nước xanh ngọc nguyên bản với tia nổ xoáy bọt trắng cổ điển.',
+    tintStops: Object.freeze(['rgba(186, 230, 253, 0.25)', 'rgba(56, 189, 248, 0.35)', 'rgba(2, 132, 199, 0.45)']),
+    ringGlow: 'rgba(56, 189, 248, 0.38)',
+    ringStroke: '#38bdf8',
+    splashOuter: '#0284c7',
+    splashFoam: '#ffffff',
+    splashStops: Object.freeze(['#0284c7', '#06b6d4', '#38f2ff']),
+    splashFlash: '#a5f3fc',
+    accent: '#38bdf8',
+    emblem: 'none'
+  }),
+  Object.freeze({
+    id: 'basilisk',
+    name: 'Bóng Độc Tử Xà',
+    rarity: 'rare',
+    price: 450,
+    isStarter: false,
+    emoji: '🐍',
+    badge: 'Lục Bảo',
+    desc: 'Bóng ngọc lục bảo Slytherin phát sáng tia độc xanh rực khi phát nổ.',
+    tintStops: Object.freeze(['rgba(209, 250, 229, 0.84)', 'rgba(16, 185, 129, 0.86)', 'rgba(6, 95, 70, 0.90)']),
+    ringGlow: 'rgba(16, 185, 129, 0.48)',
+    ringStroke: '#34d399',
+    splashOuter: '#047857',
+    splashFoam: '#d1fae5',
+    splashStops: Object.freeze(['#047857', '#10b981', '#6ee7b7']),
+    splashFlash: '#ecfdf5',
+    accent: '#10b981',
+    emblem: 'fangs'
+  }),
+  Object.freeze({
+    id: 'crystal',
+    name: 'Bóng Pha Lê Băng Giá',
+    rarity: 'rare',
+    price: 550,
+    isStarter: false,
+    emoji: '❄️',
+    badge: 'Hogsmeade',
+    desc: 'Bóng tinh thể tuyết trong suốt kèm hoa tuyết băng giá lấp lánh.',
+    tintStops: Object.freeze(['rgba(248, 250, 252, 0.92)', 'rgba(125, 211, 252, 0.86)', 'rgba(37, 99, 235, 0.86)']),
+    ringGlow: 'rgba(186, 230, 253, 0.56)',
+    ringStroke: '#bae6fd',
+    splashOuter: '#2563eb',
+    splashFoam: '#f0f9ff',
+    splashStops: Object.freeze(['#1d4ed8', '#60a5fa', '#e0f2fe']),
+    splashFlash: '#ffffff',
+    accent: '#7dd3fc',
+    emblem: 'snowflake'
+  }),
+  Object.freeze({
+    id: 'sakura',
+    name: 'Bóng Hoa Anh Đào',
+    rarity: 'epic',
+    price: 750,
+    isStarter: false,
+    emoji: '🌸',
+    badge: 'Mùa Xuân',
+    desc: 'Bóng hồng cánh sen rạng rỡ tung sóng nổ hoa anh đào ngọt ngào.',
+    tintStops: Object.freeze(['rgba(253, 242, 248, 0.90)', 'rgba(244, 114, 182, 0.86)', 'rgba(190, 24, 93, 0.88)']),
+    ringGlow: 'rgba(244, 114, 182, 0.50)',
+    ringStroke: '#f9a8d4',
+    splashOuter: '#be185d',
+    splashFoam: '#fdf2f8',
+    splashStops: Object.freeze(['#be185d', '#ec4899', '#fbcfe8']),
+    splashFlash: '#fff1f2',
+    accent: '#f472b6',
+    emblem: 'petal'
+  }),
+  Object.freeze({
+    id: 'dementor',
+    name: 'Bóng Hắc Ám Giám Ngục',
+    rarity: 'epic',
+    price: 900,
+    isStarter: false,
+    emoji: '🔮',
+    badge: 'Tử Quang',
+    desc: 'Quả cầu tử quang tím thẫm cuốn sương đêm ma mị quanh mọi tia nổ.',
+    tintStops: Object.freeze(['rgba(243, 232, 255, 0.82)', 'rgba(147, 51, 234, 0.88)', 'rgba(59, 7, 100, 0.92)']),
+    ringGlow: 'rgba(168, 85, 247, 0.52)',
+    ringStroke: '#c084fc',
+    splashOuter: '#581c87',
+    splashFoam: '#f3e8ff',
+    splashStops: Object.freeze(['#581c87', '#9333ea', '#d8b4fe']),
+    splashFlash: '#faf5ff',
+    accent: '#a855f7',
+    emblem: 'rune'
+  }),
+  Object.freeze({
+    id: 'phoenix',
+    name: 'Bóng Lửa Phượng Hoàng',
+    rarity: 'legendary',
+    price: 1300,
+    isStarter: false,
+    emoji: '🔥',
+    badge: 'Fawkes',
+    desc: 'Ngọn lửa Phượng Hoàng rực cháy biến sóng nước thành biển lửa vàng đỏ!',
+    tintStops: Object.freeze(['rgba(254, 249, 195, 0.92)', 'rgba(249, 115, 22, 0.90)', 'rgba(185, 28, 28, 0.92)']),
+    ringGlow: 'rgba(249, 115, 22, 0.58)',
+    ringStroke: '#fb923c',
+    splashOuter: '#b91c1c',
+    splashFoam: '#fef3c7',
+    splashStops: Object.freeze(['#b91c1c', '#f97316', '#fde047']),
+    splashFlash: '#fffbeb',
+    accent: '#f97316',
+    emblem: 'flame'
+  }),
+  Object.freeze({
+    id: 'snitch',
+    name: 'Bóng Trái Snitch Vàng',
+    rarity: 'legendary',
+    price: 1600,
+    isStarter: false,
+    emoji: '🏆',
+    badge: 'Hoàng Gia',
+    desc: 'Trái Golden Snitch có đôi cánh vàng vỗ nhịp và sóng nổ ánh kim rực rỡ!',
+    tintStops: Object.freeze(['rgba(255, 251, 235, 0.94)', 'rgba(250, 204, 21, 0.90)', 'rgba(180, 83, 9, 0.90)']),
+    ringGlow: 'rgba(250, 204, 21, 0.58)',
+    ringStroke: '#fde047',
+    splashOuter: '#b45309',
+    splashFoam: '#fefce8',
+    splashStops: Object.freeze(['#b45309', '#eab308', '#fef08a']),
+    splashFlash: '#ffffff',
+    accent: '#facc15',
+    emblem: 'wings'
+  })
+]);
+
+const balloonMap = Object.create(null);
+for (const s of BALLOON_SKINS) balloonMap[s.id] = s;
+export const BALLOON_SKIN_BY_ID = Object.freeze(balloonMap);
+
+// ===================== FOOTSTEP TRAILS (DIAGON ALLEY COSMETICS v16.8) =====================
+export const TRAIL_SKINS = Object.freeze([
+  Object.freeze({
+    id: 'none',
+    name: 'Bước Chân Nguyên Bản',
+    rarity: 'starter',
+    price: 0,
+    isStarter: true,
+    emoji: '👣',
+    badge: 'Mặc Định',
+    desc: 'Làn bụi trắng nhẹ tự nhiên theo nhịp chạy của phù thủy.',
+    accent: '#94a3b8',
+    colors: Object.freeze(['#ffffff', '#cbd5e1']),
+    puffColor: 'rgba(255, 255, 255, 0.55)',
+    shape: 'puff',
+    interval: 0.13
+  }),
+  Object.freeze({
+    id: 'stardust',
+    name: 'Bụi Sao Thiên Văn',
+    rarity: 'rare',
+    price: 350,
+    isStarter: false,
+    emoji: '🌟',
+    badge: 'Tháp Sao',
+    desc: 'Dải bụi sao vàng lam lấp lánh tung bay sau mỗi bước chạy.',
+    accent: '#38bdf8',
+    colors: Object.freeze(['#fef08a', '#38bdf8', '#ffffff']),
+    puffColor: 'rgba(56, 189, 248, 0.46)',
+    shape: 'star',
+    interval: 0.085
+  }),
+  Object.freeze({
+    id: 'frost',
+    name: 'Dấu Chân Băng Tuyết',
+    rarity: 'rare',
+    price: 450,
+    isStarter: false,
+    emoji: '❄️',
+    badge: 'Mùa Đông',
+    desc: 'Tinh thể băng ngọc và làn sương tuyết lạnh tỏa dưới gót chân.',
+    accent: '#7dd3fc',
+    colors: Object.freeze(['#e0f2fe', '#7dd3fc', '#38bdf8']),
+    puffColor: 'rgba(186, 230, 253, 0.68)',
+    shape: 'star',
+    interval: 0.09
+  }),
+  Object.freeze({
+    id: 'emerald_mist',
+    name: 'Sương Xanh Slytherin',
+    rarity: 'epic',
+    price: 650,
+    isStarter: false,
+    emoji: '💚',
+    badge: 'Hầm Độc',
+    desc: 'Làn khói lục bảo huyền bí cùng tinh tú xanh ngọc bay bổng.',
+    accent: '#10b981',
+    colors: Object.freeze(['#6ee7b7', '#10b981', '#a7f3d0']),
+    puffColor: 'rgba(16, 185, 129, 0.52)',
+    shape: 'confetti',
+    interval: 0.085
+  }),
+  Object.freeze({
+    id: 'phoenix_feathers',
+    name: 'Lông Vũ Phượng Hoàng',
+    rarity: 'epic',
+    price: 850,
+    isStarter: false,
+    emoji: '🪶',
+    badge: 'Hỏa Diệm',
+    desc: 'Lông vũ đỏ cam cùng tàn lửa vàng rực rỡ rơi theo từng bước chạy.',
+    accent: '#f97316',
+    colors: Object.freeze(['#fb923c', '#ef4444', '#fde047']),
+    puffColor: 'rgba(251, 146, 60, 0.50)',
+    shape: 'feather',
+    interval: 0.09
+  }),
+  Object.freeze({
+    id: 'galleon_shower',
+    name: 'Mưa Vàng Gringotts',
+    rarity: 'legendary',
+    price: 1200,
+    isStarter: false,
+    emoji: '🪙',
+    badge: 'Quý Tộc',
+    desc: 'Tung đồng vàng Galleon nảy sáng chói cùng tia sao vàng đẳng cấp!',
+    accent: '#facc15',
+    colors: Object.freeze(['#facc15', '#fde047', '#ffffff']),
+    puffColor: 'rgba(250, 204, 21, 0.48)',
+    shape: 'coin',
+    interval: 0.095
+  })
+]);
+
+const trailMap = Object.create(null);
+for (const t of TRAIL_SKINS) trailMap[t.id] = t;
+export const TRAIL_SKIN_BY_ID = Object.freeze(trailMap);
+
 export function createDefaultStoreState() {
   return {
-    version: 1,
+    version: 2,
     galleons: STARTING_GALLEONS,
     unlockedChars: [...STARTER_CHAR_IDS],
     selectedCharId: STARTER_CHAR_IDS[0],
+    unlockedBalloons: [DEFAULT_BALLOON_ID],
+    selectedBalloonId: DEFAULT_BALLOON_ID,
+    unlockedTrails: [DEFAULT_TRAIL_ID],
+    selectedTrailId: DEFAULT_TRAIL_ID,
     totalEarned: 0,
     totalSpent: 0
   };
@@ -138,6 +383,30 @@ export function normalizeStoreState(raw) {
     ...CHARACTERS.map((c) => c.id).filter((id) => !STARTER_CHAR_SET.has(id) && unlockedSet.has(id))
   ];
 
+  const balloonSet = new Set([DEFAULT_BALLOON_ID]);
+  if (Array.isArray(raw.unlockedBalloons)) {
+    for (const id of raw.unlockedBalloons) {
+      if (typeof id === 'string' && Object.hasOwn(BALLOON_SKIN_BY_ID, id)) {
+        balloonSet.add(id);
+      }
+    }
+  }
+  const orderedBalloons = BALLOON_SKINS.map((s) => s.id).filter((id) => balloonSet.has(id));
+  const rawBalloon = typeof raw.selectedBalloonId === 'string' ? raw.selectedBalloonId : DEFAULT_BALLOON_ID;
+  const selectedBalloonId = balloonSet.has(rawBalloon) ? rawBalloon : DEFAULT_BALLOON_ID;
+
+  const trailSet = new Set([DEFAULT_TRAIL_ID]);
+  if (Array.isArray(raw.unlockedTrails)) {
+    for (const id of raw.unlockedTrails) {
+      if (typeof id === 'string' && Object.hasOwn(TRAIL_SKIN_BY_ID, id)) {
+        trailSet.add(id);
+      }
+    }
+  }
+  const orderedTrails = TRAIL_SKINS.map((t) => t.id).filter((id) => trailSet.has(id));
+  const rawTrail = typeof raw.selectedTrailId === 'string' ? raw.selectedTrailId : DEFAULT_TRAIL_ID;
+  const selectedTrailId = trailSet.has(rawTrail) ? rawTrail : DEFAULT_TRAIL_ID;
+
   const galleons = Number.isFinite(Number(raw.galleons))
     ? Math.max(0, Math.min(9999999, Math.trunc(Number(raw.galleons))))
     : STARTING_GALLEONS;
@@ -146,13 +415,93 @@ export function normalizeStoreState(raw) {
   const selectedCharId = unlockedSet.has(rawSelected) ? rawSelected : STARTER_CHAR_IDS[0];
 
   return {
-    version: 1,
+    version: 2,
     galleons,
     unlockedChars: orderedUnlocked,
     selectedCharId,
+    unlockedBalloons: orderedBalloons,
+    selectedBalloonId,
+    unlockedTrails: orderedTrails,
+    selectedTrailId,
     totalEarned: Math.max(0, Math.trunc(Number(raw.totalEarned) || 0)),
     totalSpent: Math.max(0, Math.trunc(Number(raw.totalSpent) || 0))
   };
+}
+
+export function isBalloonUnlocked(storeState, skinId) {
+  if (!skinId || !Object.hasOwn(BALLOON_SKIN_BY_ID, skinId)) return false;
+  if (skinId === DEFAULT_BALLOON_ID) return true;
+  const list = storeState?.unlockedBalloons;
+  return Array.isArray(list) && list.includes(skinId);
+}
+
+export function isTrailUnlocked(storeState, trailId) {
+  if (!trailId || !Object.hasOwn(TRAIL_SKIN_BY_ID, trailId)) return false;
+  if (trailId === DEFAULT_TRAIL_ID) return true;
+  const list = storeState?.unlockedTrails;
+  return Array.isArray(list) && list.includes(trailId);
+}
+
+export function resolveEquippedBalloonId(storeState, candidateId) {
+  if (isBalloonUnlocked(storeState, candidateId)) return candidateId;
+  return DEFAULT_BALLOON_ID;
+}
+
+export function resolveEquippedTrailId(storeState, candidateId) {
+  if (isTrailUnlocked(storeState, candidateId)) return candidateId;
+  return DEFAULT_TRAIL_ID;
+}
+
+export function purchaseBalloonSkin(storeState, skinId) {
+  const state = normalizeStoreState(storeState);
+  const skin = skinId ? BALLOON_SKIN_BY_ID[skinId] : null;
+  if (!skin) return { ok: false, reason: 'invalid_skin', state };
+  if (isBalloonUnlocked(state, skinId)) {
+    return { ok: false, reason: 'already_unlocked', state, skin };
+  }
+  if (state.galleons < skin.price) {
+    return {
+      ok: false,
+      reason: 'insufficient_galleons',
+      missing: skin.price - state.galleons,
+      state,
+      skin
+    };
+  }
+  const nextState = normalizeStoreState({
+    ...state,
+    galleons: state.galleons - skin.price,
+    unlockedBalloons: [...state.unlockedBalloons, skinId],
+    selectedBalloonId: skinId,
+    totalSpent: state.totalSpent + skin.price
+  });
+  return { ok: true, skinId, spent: skin.price, state: nextState, skin };
+}
+
+export function purchaseTrailSkin(storeState, trailId) {
+  const state = normalizeStoreState(storeState);
+  const trail = trailId ? TRAIL_SKIN_BY_ID[trailId] : null;
+  if (!trail) return { ok: false, reason: 'invalid_trail', state };
+  if (isTrailUnlocked(state, trailId)) {
+    return { ok: false, reason: 'already_unlocked', state, trail };
+  }
+  if (state.galleons < trail.price) {
+    return {
+      ok: false,
+      reason: 'insufficient_galleons',
+      missing: trail.price - state.galleons,
+      state,
+      trail
+    };
+  }
+  const nextState = normalizeStoreState({
+    ...state,
+    galleons: state.galleons - trail.price,
+    unlockedTrails: [...state.unlockedTrails, trailId],
+    selectedTrailId: trailId,
+    totalSpent: state.totalSpent + trail.price
+  });
+  return { ok: true, trailId, spent: trail.price, state: nextState, trail };
 }
 
 export function isCharacterUnlocked(storeState, charId) {

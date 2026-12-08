@@ -4220,7 +4220,8 @@ export function getSnapshot(room, flushEvents = false) {
       y: s.y,
       kind: s.kind,
       timer: Math.round(s.timer * 100) / 100,
-      isBoss: s.isBoss
+      isBoss: s.isBoss,
+      ownerId: s.ownerId || null
     })),
     items: room.items.map((it) => ({
       id: it.id,

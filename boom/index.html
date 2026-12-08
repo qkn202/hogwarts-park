@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./style.css?v=16.7" />
+  <link rel="stylesheet" href="./style.css?v=16.8" />
 </head>
 <body>
   <div id="app">
@@ -37,16 +37,63 @@
             </div>
           </div>
 
-          <nav class="mode-tabs aaa-nav-tabs" aria-label="Chế độ chơi">
-            <button type="button" class="mode-tab active" data-mode="ffa">Đấu Tự Do</button>
-            <button type="button" class="mode-tab mode-tab-adventure" data-mode="adventure">🗺️ Phiêu Lưu 777</button>
-            <button type="button" class="mode-tab mode-tab-royale" data-mode="royale">⚔️ Đại Chiến 20P</button>
-            <button type="button" class="mode-tab" data-mode="team">Chia Đội 2v2</button>
-            <button type="button" class="mode-tab mode-tab-boss" data-mode="boss">Săn Trùm</button>
-            <button type="button" class="mode-tab mode-tab-online" data-mode="online">Phòng Online</button>
-          </nav>
+          <div class="aaa-mode-picker">
+            <label for="game-mode-select" class="mode-picker-label">CHẾ ĐỘ</label>
+            <select id="game-mode-select" name="game-mode" class="aaa-mode-select" data-mode="ffa">
+              <button type="button">
+                <selectedcontent></selectedcontent>
+              </button>
+              <option value="ffa" selected>
+                <span class="mode-opt-ico" aria-hidden="true">💧</span>
+                <span class="mode-opt-body">
+                  <span class="mode-opt-title">Đấu Tự Do (4P)<span class="visually-hidden"> — </span></span>
+                  <span class="mode-opt-desc">Sống sót cuối cùng trên đấu trường 15×13</span>
+                </span>
+              </option>
+              <option value="adventure">
+                <span class="mode-opt-ico" aria-hidden="true">🗺️</span>
+                <span class="mode-opt-body">
+                  <span class="mode-opt-title">Phiêu Lưu 777<span class="visually-hidden"> — </span></span>
+                  <span class="mode-opt-desc">Chơi đơn 777 tầng · 4 Đại Trùm &amp; chọn bùa</span>
+                </span>
+              </option>
+              <option value="royale">
+                <span class="mode-opt-ico" aria-hidden="true">⚔️</span>
+                <span class="mode-opt-body">
+                  <span class="mode-opt-title">Đại Chiến 20P<span class="visually-hidden"> — </span></span>
+                  <span class="mode-opt-desc">Sinh tồn 20 phù thủy trên sân Mega 31×25</span>
+                </span>
+              </option>
+              <option value="team">
+                <span class="mode-opt-ico" aria-hidden="true">🛡️</span>
+                <span class="mode-opt-body">
+                  <span class="mode-opt-title">Chia Đội 2v2<span class="visually-hidden"> — </span></span>
+                  <span class="mode-opt-desc">Hợp sức đồng đội · chạm bóng để cứu bồ</span>
+                </span>
+              </option>
+              <option value="boss">
+                <span class="mode-opt-ico" aria-hidden="true">🐉</span>
+                <span class="mode-opt-body">
+                  <span class="mode-opt-title">Săn Trùm (4 Boss)<span class="visually-hidden"> — </span></span>
+                  <span class="mode-opt-desc">Co-op hạ Basilisk, Dementor, Rồng &amp; Voldemort</span>
+                </span>
+              </option>
+              <option value="online">
+                <span class="mode-opt-ico" aria-hidden="true">🌐</span>
+                <span class="mode-opt-body">
+                  <span class="mode-opt-title">Phòng Online<span class="visually-hidden"> — </span></span>
+                  <span class="mode-opt-desc">Tạo &amp; vào phòng WebSocket chơi cùng bạn bè</span>
+                </span>
+              </option>
+            </select>
+          </div>
 
           <div class="header-right aaa-profile-group">
+            <button id="btn-quests-open" type="button" class="aaa-quest-nav-btn" title="Điểm Danh 7 Ngày &amp; Nhiệm Vụ Ngày kiếm Galleon miễn phí">
+              <span aria-hidden="true">🎁</span>
+              <span class="quest-nav-label">Nhiệm Vụ</span>
+              <span id="quest-badge-count" class="quest-nav-badge" hidden>1</span>
+            </button>
             <a id="btn-store-open" href="./store.html" class="aaa-store-nav-btn" title="Mở trang Cửa Hàng Phù Thủy Hẻm Xéo &amp; Ví Galleon">
               <span aria-hidden="true">🛒</span>
               <span class="store-nav-label">Cửa Hàng</span>
@@ -285,6 +332,63 @@
               <li><span><kbd>P</kbd> · <kbd>M</kbd> · <kbd>TAB</kbd></span><strong>Đổi sắc màu · Nhạc · Ẩn/hiện HUD</strong></li>
             </ul>
           </div>
+        </div>
+      </dialog>
+      <!-- Native <dialog> Daily Quests & 7-Day Check-In (Modern Web Guidance) -->
+      <dialog id="quest-dialog" class="aaa-quest-dialog" closedby="any" aria-labelledby="quest-dialog-title">
+        <div class="quest-dlg-shell">
+          <div class="quest-dlg-head">
+            <div class="quest-dlg-title-wrap">
+              <h1 id="quest-dialog-title">🎁 ĐIỂM DANH &amp; NHIỆM VỤ NGÀY</h1>
+              <span id="quest-streak-badge" class="quest-streak-pill">🔥 Chuỗi 0 ngày</span>
+            </div>
+            <div class="quest-dlg-head-right">
+              <span class="quest-wallet-pill" aria-live="polite">🪙 <strong id="quest-wallet-amount">500</strong></span>
+              <form method="dialog">
+                <button id="btn-quests-close" type="submit" value="close" class="aaa-dialog-close" aria-label="Đóng bảng nhiệm vụ">✕</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="quest-dlg-body">
+            <section class="quest-section" aria-labelledby="quest-checkin-heading">
+              <div class="quest-sec-head">
+                <div>
+                  <h2 id="quest-checkin-heading">📅 ĐIỂM DANH 7 NGÀY HOGWARTS</h2>
+                  <p class="quest-sec-sub">Đăng nhập mỗi ngày nhận thưởng Galleon tăng dần — Ngày 7 nhận Rương Đại Sảnh 900 🪙!</p>
+                </div>
+                <button id="btn-claim-checkin" type="button" class="g-btn gold sm" autofocus>🎁 Điểm Danh Hôm Nay</button>
+              </div>
+              <div id="quest-checkin-grid" class="quest-checkin-grid"></div>
+            </section>
+
+            <section class="quest-section" aria-labelledby="quest-daily-heading">
+              <div class="quest-sec-head">
+                <div>
+                  <h2 id="quest-daily-heading">⚔️ 3 NHIỆM VỤ HÔM NAY</h2>
+                  <p id="quest-date-label" class="quest-sec-sub">Tự động làm mới mỗi ngày · Chơi Offline, Phiêu Lưu 777 hoặc Online đều được tính!</p>
+                </div>
+              </div>
+              <div id="quest-daily-list" class="quest-daily-list"></div>
+            </section>
+
+            <section class="quest-bonus-card" aria-label="Rương Hoàn Thành 3 Nhiệm Vụ">
+              <div class="quest-bonus-info">
+                <span class="quest-bonus-ico" aria-hidden="true">👑</span>
+                <div class="quest-bonus-copy">
+                  <strong>Rương Hoàn Thành 3/3 Nhiệm Vụ Ngày</strong>
+                  <span id="quest-bonus-label">Hoàn thành đủ 3 nhiệm vụ hôm nay để mở thưởng thêm +250 🪙</span>
+                  <div class="quest-progress-track bonus-track"><span id="quest-bonus-fill" class="quest-progress-fill" style="inline-size:0%"></span></div>
+                </div>
+              </div>
+              <button id="btn-claim-quest-bonus" type="button" class="g-btn emerald sm" disabled>🎁 +250 🪙</button>
+            </section>
+          </div>
+
+          <footer class="quest-dlg-footer">
+            <div id="quest-toast" class="quest-inline-toast" role="status" aria-live="polite"></div>
+            <a href="./store.html" class="g-btn gold sm">🛒 Mở Cửa Hàng Hẻm Xéo →</a>
+          </footer>
         </div>
       </dialog>
     </section>
@@ -554,6 +658,6 @@
     </section>
   </div>
 
-  <script type="module" src="./src/main.js?v=16.7"></script>
+  <script type="module" src="./src/main.js?v=16.8"></script>
 </body>
 </html>
