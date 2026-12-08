@@ -1,4 +1,4 @@
-// HOGWARTS BOOM ONLINE — Main Loop, PC-Feel Mobile Steering, 8-Theme Audio, WS/SSE & PWA (v16.5)
+// HOGWARTS BOOM ONLINE — Main Loop, 4-Starter Unlock Store, PC-Feel Mobile Steering, 8-Theme Audio, WS/SSE & PWA (v16.6)
 import { CHAR_BY_ID, ULTIMATE_ARCHETYPES, EMOTE_BY_ID, TILE } from '../shared/catalog.mjs?v=15.1';
 import { MAPS } from '../shared/maps.mjs?v=15.1';
 import * as Engine from '../shared/boom-engine.mjs?v=16.4';
@@ -11,7 +11,8 @@ import * as BoomSprites from './boom-sprites.js?v=16.2';
 import { BoomRenderer } from './boom-renderer.js?v=16.5';
 import { BoomAudio } from './audio.js?v=16.1';
 import { BoomNetClient } from './net.js?v=15.1';
-import { BoomHUD } from './hud.js?v=16.4';
+import { BoomHUD } from './hud.js?v=16.6';
+import { getSafeSelectedCharId, grantMatchGalleonReward } from './store-manager.js?v=16.6';
 import { ADVENTURE_TOTAL_STAGES } from '../shared/adventure-data.mjs?v=15.1';
 import {
   loadAdventureProgress,
@@ -338,9 +339,15 @@ function processEvents(events = [], myId, map = null, snap = null) {
 }
 
 const hud = new BoomHUD(renderer.atlas, {
+  onStorePurchase: () => {
+    audio.unlock();
+    audio.playEvent('powerup');
+    audio.vibrate(14);
+  },
   onSelectChar: (charId, name, team) => {
     audio.unlock();
-    if (state.isOnline && net.session) net.selectChar(charId, name, team).catch(() => {});
+    const safeCharId = getSafeSelectedCharId(charId);
+    if (state.isOnline && net.session) net.selectChar(safeCharId, name, team).catch(() => {});
   },
   onSelectMap: (mapIndex, extraSettings = null) => {
     if (state.isOnline && net.session) {
@@ -360,6 +367,7 @@ const hud = new BoomHUD(renderer.atlas, {
     }
   },
   onStartAdventure: ({ stage, charId, name, resumeRun = false, freshRun = false }) => {
+    const safeCharId = getSafeSelectedCharId(charId);
     audio.unlock();
     net.leaveRoom();
     hud.updateNetStatus(null);
@@ -373,11 +381,11 @@ const hud = new BoomHUD(renderer.atlas, {
 
     let prog = loadAdventureProgress();
     let activeRun = prog.activeRun;
-    if (freshRun || !resumeRun || !activeRun || activeRun.currentStage !== stage || activeRun.charId !== charId) {
-      if (!resumeRun && activeRun && activeRun.currentStage === stage && activeRun.charId === charId && !freshRun) {
+    if (freshRun || !resumeRun || !activeRun || activeRun.currentStage !== stage || activeRun.charId !== safeCharId) {
+      if (!resumeRun && activeRun && activeRun.currentStage === stage && activeRun.charId === safeCharId && !freshRun) {
         // Keep active run if launching its exact current stage
       } else {
-        prog = startNewAdventureRun(charId, stage);
+        prog = startNewAdventureRun(safeCharId, stage);
         activeRun = prog.activeRun;
       }
     }
@@ -389,7 +397,7 @@ const hud = new BoomHUD(renderer.atlas, {
       online: false,
       seed: ((stage * 2654435761) ^ 0x517cc1b7) >>> 0
     });
-    Engine.addLobbyPlayer(room, { id: state.myId, name, charId });
+    Engine.addLobbyPlayer(room, { id: state.myId, name, charId: safeCharId });
     Engine.startMatch(room, { mode: 'adventure', adventureStage: stage, adventureRun: activeRun });
     state.localRoom = room;
     state.lastStatus = room.status;
@@ -464,6 +472,7 @@ const hud = new BoomHUD(renderer.atlas, {
     if (livePlayer) hud.showBanner(`↻ THỬ LẠI TẦNG #${curStage}!`, 1.6);
   },
   onStartOffline: ({ mode, mapIndex, bossId, charId, name }) => {
+    const safeCharId = getSafeSelectedCharId(charId);
     audio.unlock();
     net.leaveRoom();
     hud.updateNetStatus(null);
@@ -475,7 +484,7 @@ const hud = new BoomHUD(renderer.atlas, {
     syncSuddenDeathAudio(null);
 
     const room = Engine.createBoomRoom({ mode, mapIndex, bossId, online: false, seed: (Date.now() & 0xffffff) });
-    Engine.addLobbyPlayer(room, { id: state.myId, name, charId });
+    Engine.addLobbyPlayer(room, { id: state.myId, name, charId: safeCharId });
     Engine.startMatch(room, { mode, mapIndex, bossId });
     state.localRoom = room;
     state.lastStatus = room.status;
@@ -509,9 +518,10 @@ const hud = new BoomHUD(renderer.atlas, {
     }
   },
   onCreateRoom: async ({ name, charId, mode, mapIndex, bossId }) => {
+    const safeCharId = getSafeSelectedCharId(charId);
     audio.unlock();
     try {
-      const res = await net.createRoom({ name, charId, mode, mapIndex, bossId, fillBots: true });
+      const res = await net.createRoom({ name, charId: safeCharId, mode, mapIndex, bossId, fillBots: true });
       state.isOnline = true;
       state.localRoom = null;
       state.myId = res.id;
@@ -523,9 +533,10 @@ const hud = new BoomHUD(renderer.atlas, {
     }
   },
   onJoinRoom: async ({ code, name, charId }) => {
+    const safeCharId = getSafeSelectedCharId(charId);
     audio.unlock();
     try {
-      const res = await net.joinRoom({ code, name, charId });
+      const res = await net.joinRoom({ code, name, charId: safeCharId });
       state.isOnline = true;
       state.localRoom = null;
       state.myId = res.id;
@@ -731,7 +742,15 @@ net.onSnapshot = (snap) => {
       const me = (snap.players || []).find((p) => p.id === state.myId);
       const didWin = Boolean(me && snap.winnerTeam !== null && snap.winnerTeam === me.team);
       audio.playMatchEnd(didWin);
-      hud.showEndModal(snap, state.myId);
+      const reward = grantMatchGalleonReward({
+        mode: snap.mode,
+        didWin,
+        kills: me?.kills || 0,
+        rescues: me?.rescues || 0,
+        bossDamage: me?.bossDamage || 0
+      });
+      hud.refreshStoreState();
+      hud.showEndModal(snap, state.myId, reward);
       audio.setMusicPlaying(false);
     } else if (snap.status === 'finished') {
       syncSuddenDeathAudio(null);
@@ -758,9 +777,14 @@ const PREVENT_KEYS = new Set([
 ]);
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
-  if (e.code === 'Enter' && !hud.el.menu.hidden) {
+  if (e.code === 'Enter' && !hud.el.menu.hidden && !hud.el.controlsDialog?.open && e.target?.tagName !== 'BUTTON') {
     e.preventDefault();
     hud.triggerPlay();
+    return;
+  }
+  if (e.code === 'Escape' && hud.el.storeScreen && !hud.el.storeScreen.hidden && !hud.el.storePurchaseDialog?.open) {
+    e.preventDefault();
+    hud.setScreen('menu');
     return;
   }
   if (hud.el.gameView.hidden) return;
@@ -1196,7 +1220,12 @@ function updateTouchNavigation(now) {
   if (!canvas) return;
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (hud.el.gameView.hidden) return;
+    if (e.code === 'Escape' && hud.el.storeScreen && !hud.el.storeScreen.hidden && !hud.el.storePurchaseDialog?.open) {
+    e.preventDefault();
+    hud.setScreen('menu');
+    return;
+  }
+  if (hud.el.gameView.hidden) return;
     if (!state.isMobileLayout && e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
     if (hud.el.sideHud?.classList.contains('drawer-open')) return;
     e.preventDefault();
@@ -1388,11 +1417,20 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   });
 }
 
-hud.setScreen('menu');
+hud.setScreen(window.location.hash === '#store' ? 'store' : 'menu');
 hud.updateCrtLabel('glossy');
 hud.updateMuteLabel(false);
 syncMobileViewport();
 loadOption5AAssets();
+
+window.addEventListener('hashchange', () => {
+  if (!hud.el.gameView.hidden) return;
+  if (window.location.hash === '#store' && hud.el.storeScreen?.hidden) {
+    hud.openStore();
+  } else if (window.location.hash !== '#store' && hud.el.storeScreen && !hud.el.storeScreen.hidden) {
+    hud.setScreen('menu');
+  }
+});
 
 let lastTime = performance.now();
 function loop(now) {
@@ -1447,8 +1485,15 @@ function loop(now) {
           audio.playMatchEnd(didWin);
           if (didWin) {
             const prog = recordAdventureClear(adv.stage, adv.starsEarned, adv.stageScore, adv.score);
+            const reward = grantMatchGalleonReward({
+              mode: 'adventure',
+              didWin: true,
+              starsEarned: adv.starsEarned,
+              isBossStage: Boolean(adv.isBossStage || adv.stage % 7 === 0)
+            });
+            hud.refreshStoreState();
             const buffs = rollBuffChoices(prog.activeRun, adv.stage, adv.lives, adv.maxLives);
-            hud.showAdventureClearDialog(sEnd, buffs);
+            hud.showAdventureClearDialog(sEnd, buffs, reward);
           } else {
             hud.showAdventureFailDialog(sEnd);
           }
@@ -1456,7 +1501,15 @@ function loop(now) {
           const me = (sEnd.players || []).find((p) => p.id === state.myId);
           const didWin = Boolean(me && sEnd.winnerTeam !== null && sEnd.winnerTeam === me.team);
           audio.playMatchEnd(didWin);
-          hud.showEndModal(sEnd, state.myId);
+          const reward = grantMatchGalleonReward({
+            mode: sEnd.mode,
+            didWin,
+            kills: me?.kills || 0,
+            rescues: me?.rescues || 0,
+            bossDamage: me?.bossDamage || 0
+          });
+          hud.refreshStoreState();
+          hud.showEndModal(sEnd, state.myId, reward);
         }
       }
     }

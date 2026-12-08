@@ -2438,3 +2438,88 @@ test('v16.5 PC-Feel Mobile Steering: Dynamic Floating Anchor 90deg/180deg turns,
   assert.equal(expired.outDir, 'up');
   assert.equal(expired.buffered, false);
 });
+
+test('v16.6 Store & 4-Starter Lock: only Harry, Hermione, Ron & Dobby unlocked initially; 16 wizards require Store purchase', async () => {
+  const { pathToFileURL } = require('node:url');
+  const store = await import(pathToFileURL(path.join(__dirname, '..', 'boom', 'shared', 'store-catalog.mjs')).href);
+  const {
+    STARTER_CHAR_IDS,
+    STARTING_GALLEONS,
+    STORE_CHARACTER_OFFERS,
+    STORE_OFFER_BY_ID,
+    GALLEON_PACKS,
+    createDefaultStoreState,
+    isCharacterUnlocked,
+    getUnlockedCharacters,
+    getOrderedRosterForDock,
+    resolvePlayableCharId,
+    purchaseCharacter,
+    addGalleons,
+    computeMatchGalleonReward
+  } = store;
+
+  // 1. Exactly 4 starters: harry, hermione, ron, dobby
+  assert.deepEqual([...STARTER_CHAR_IDS], ['harry', 'hermione', 'ron', 'dobby']);
+  assert.equal(STORE_CHARACTER_OFFERS.length, CHARACTERS.length, 'Every catalog wizard has a Store offer');
+  assert.ok(GALLEON_PACKS.length >= 4, 'Gringotts Vault defines at least 4 Galleon packs');
+
+  const init = createDefaultStoreState();
+  assert.equal(init.galleons, STARTING_GALLEONS);
+  assert.deepEqual(init.unlockedChars, ['harry', 'hermione', 'ron', 'dobby']);
+  assert.equal(getUnlockedCharacters(init).length, 4);
+
+  // 2. All 4 starters unlocked; all other 16 wizards strictly locked with positive price > starting galleons
+  let lockedCount = 0;
+  for (const c of CHARACTERS) {
+    const offer = STORE_OFFER_BY_ID[c.id];
+    assert.ok(offer, `Offer exists for ${c.id}`);
+    if (STARTER_CHAR_IDS.includes(c.id)) {
+      assert.equal(isCharacterUnlocked(init, c.id), true, `Starter ${c.id} must be unlocked`);
+      assert.equal(offer.price, 0, `Starter ${c.id} price must be 0`);
+      assert.equal(resolvePlayableCharId(init, c.id), c.id);
+    } else {
+      lockedCount++;
+      assert.equal(isCharacterUnlocked(init, c.id), false, `Non-starter ${c.id} must start locked`);
+      assert.ok(offer.price > STARTING_GALLEONS, `Non-starter ${c.id} price (${offer.price}) exceeds starting balance so Store payment is required`);
+      assert.equal(resolvePlayableCharId(init, c.id), 'harry', `Locked ${c.id} cannot be played — falls back to harry`);
+    }
+  }
+  assert.equal(lockedCount, 16, 'Exactly 16 wizards start locked');
+
+  // 3. Dock ordering places the 4 unlocked starters first, followed by 16 locked wizards
+  const dockOrder = getOrderedRosterForDock(init);
+  assert.equal(dockOrder.length, 20);
+  assert.deepEqual(dockOrder.slice(0, 4).map((c) => c.id), ['harry', 'hermione', 'ron', 'dobby']);
+
+  // 4. Attempting to buy a locked wizard with insufficient Galleons fails cleanly without changing state
+  const failBuy = purchaseCharacter(init, 'luna');
+  assert.equal(failBuy.ok, false);
+  assert.equal(failBuy.reason, 'insufficient_galleons');
+  assert.equal(failBuy.missing, STORE_OFFER_BY_ID.luna.price - STARTING_GALLEONS);
+  assert.equal(failBuy.state.galleons, STARTING_GALLEONS);
+  assert.equal(isCharacterUnlocked(failBuy.state, 'luna'), false);
+
+  // 5. Earn Galleons from matches / Gringotts top-up -> buy Luna -> permanently unlocked & playable, no double charge!
+  const winReward = computeMatchGalleonReward({ mode: 'ffa', didWin: true, kills: 3, rescues: 1 });
+  assert.ok(winReward.amount >= 200, 'Winning FFA awards meaningful Galleons');
+  const bossStageReward = computeMatchGalleonReward({ mode: 'adventure', didWin: true, starsEarned: 3, isBossStage: true });
+  assert.equal(bossStageReward.amount, 340, '3-star Adventure Boss stage awards 340 Galleons');
+
+  const funded = addGalleons(init, 1000);
+  assert.equal(funded.ok, true);
+  assert.equal(funded.state.galleons, STARTING_GALLEONS + 1000);
+
+  const buyLuna = purchaseCharacter(funded.state, 'luna');
+  assert.equal(buyLuna.ok, true);
+  assert.equal(buyLuna.spent, STORE_OFFER_BY_ID.luna.price);
+  assert.equal(buyLuna.state.galleons, STARTING_GALLEONS + 1000 - STORE_OFFER_BY_ID.luna.price);
+  assert.equal(isCharacterUnlocked(buyLuna.state, 'luna'), true);
+  assert.equal(resolvePlayableCharId(buyLuna.state, 'luna'), 'luna');
+  assert.equal(getUnlockedCharacters(buyLuna.state).length, 5);
+
+  // Duplicate purchase is rejected safely without deducting Galleons again
+  const dupBuy = purchaseCharacter(buyLuna.state, 'luna');
+  assert.equal(dupBuy.ok, false);
+  assert.equal(dupBuy.reason, 'already_unlocked');
+  assert.equal(dupBuy.state.galleons, buyLuna.state.galleons);
+});
