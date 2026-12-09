@@ -4427,3 +4427,156 @@ test('AAA v17.4 Economy Hardening Regressions (SYS-005 Self/Friendly Rescue Farm
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Firebase Cross-Network Multiplayer Transport (RTDB Host-Authoritative Engine, Public Rooms, Join, Select, Settings, 60Hz Match Sync, Emotes & Cleanup)', async () => {
+  const { resolveFirebaseConfig } = await import('../boom/src/firebase-config.js');
+  const { FirebaseBoomNetClient, sanitizeFirebaseValue } = await import('../boom/src/firebase-net.js');
+
+  // 1. Config resolver validation (empty -> disabled; RTDB -> rtdb; Firestore-only -> firestore)
+  const prevWin = globalThis.window;
+  try {
+    globalThis.window = {};
+    assert.equal(resolveFirebaseConfig().enabled, false, 'Blank config disables Firebase cleanly');
+    globalThis.window = {
+      HOGWARTS_BOOM_FIREBASE_CONFIG: {
+        apiKey: 'AIzaSyTest1234567890',
+        projectId: 'hpvn-archive-test',
+        databaseURL: 'https://hpvn-archive-test-default-rtdb.asia-southeast1.firebasedatabase.app'
+      }
+    };
+    const rRtdb = resolveFirebaseConfig();
+    assert.equal(rRtdb.enabled, true);
+    assert.equal(rRtdb.transportMode, 'rtdb');
+
+    globalThis.window = {
+      HOGWARTS_BOOM_FIREBASE_CONFIG: {
+        apiKey: 'AIzaSyTest1234567890',
+        projectId: 'hpvn-archive-test'
+      }
+    };
+    const rFs = resolveFirebaseConfig();
+    assert.equal(rFs.enabled, true);
+    assert.equal(rFs.transportMode, 'firestore');
+  } finally {
+    globalThis.window = prevWin;
+  }
+
+  // 2. Full 2-player cross-network session over an in-memory mock RTDB adapter
+  const rootStore = {};
+  const listeners = new Set();
+  const split = (p) => p.split('/').filter(Boolean);
+  const getAt = (p) => {
+    let cur = rootStore;
+    for (const k of split(p)) {
+      if (!cur || typeof cur !== 'object' || !(k in cur)) return null;
+      cur = cur[k];
+    }
+    return cur === undefined ? null : structuredClone(cur);
+  };
+  const notify = (changedPath) => {
+    for (const entry of listeners) {
+      if (
+        changedPath === entry.path ||
+        changedPath.startsWith(entry.path + '/') ||
+        entry.path.startsWith(changedPath + '/')
+      ) {
+        entry.cb(getAt(entry.path));
+      }
+    }
+  };
+  const setAt = (p, v) => {
+    const parts = split(p);
+    const clean = sanitizeFirebaseValue(v);
+    let cur = rootStore;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const k = parts[i];
+      if (!cur[k] || typeof cur[k] !== 'object') cur[k] = {};
+      cur = cur[k];
+    }
+    cur[parts[parts.length - 1]] = clean;
+    notify(p);
+  };
+  const updateAt = (p, patch) => {
+    const existing = getAt(p);
+    const merged = { ...(existing && typeof existing === 'object' ? existing : {}), ...sanitizeFirebaseValue(patch) };
+    setAt(p, merged);
+  };
+  const removeAt = (p) => {
+    const parts = split(p);
+    let cur = rootStore;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!cur || typeof cur !== 'object') return;
+      cur = cur[parts[i]];
+    }
+    if (cur && typeof cur === 'object') {
+      delete cur[parts[parts.length - 1]];
+      notify(p);
+    }
+  };
+  const mockAdapter = {
+    kind: 'rtdb',
+    async get(p) { return getAt(p); },
+    async set(p, v) { setAt(p, v); },
+    async update(p, patch) { updateAt(p, patch); },
+    async remove(p) { removeAt(p); },
+    onValue(p, cb) {
+      const entry = { path: p, cb };
+      listeners.add(entry);
+      cb(getAt(p));
+      return () => listeners.delete(entry);
+    },
+    async removeOnDisconnect() {},
+    async cancelOnDisconnect() {}
+  };
+
+  const hostClient = new FirebaseBoomNetClient({ adapter: mockAdapter });
+  const guestClient = new FirebaseBoomNetClient({ adapter: mockAdapter });
+  const guestSnaps = [];
+  guestClient.onSnapshot = (snap) => guestSnaps.push(snap);
+
+  try {
+    assert.equal(await hostClient.checkServer(), true);
+    const created = await hostClient.createRoom({ name: 'HarryHost', charId: 'harry', mode: 'ffa', mapIndex: 0 });
+    assert.match(created.code, /^[A-Z0-9]{6}$/, 'Created valid 6-char Firebase room code');
+
+    const openRooms = await guestClient.listRooms();
+    assert.equal(openRooms.length, 1, 'Guest sees Host room in Public Room Browser');
+    assert.equal(openRooms[0].code, created.code);
+
+    const joined = await guestClient.joinRoom({ code: created.code, name: 'RonGuest', charId: 'ron' });
+    assert.equal(joined.code, created.code);
+    assert.equal(hostClient.hostRoom.lobbyPlayers.length, 2, 'Host lobby synchronized 2 cross-network players');
+
+    await guestClient.selectChar('hermione', 'HermioneGuest', 1);
+    const guestInLobby = hostClient.hostRoom.lobbyPlayers.find((p) => p.id === joined.id);
+    assert.equal(guestInLobby.charId, 'hermione', 'Guest character selection synced live to Host');
+    assert.equal(guestInLobby.team, 1, 'Guest team selection synced live to Host');
+
+    await hostClient.updateSettings({ mode: 'team', mapIndex: 1 });
+    assert.equal(hostClient.hostRoom.mode, 'team');
+    assert.equal(hostClient.hostRoom.mapIndex, 1);
+
+    await hostClient.startMatch();
+    assert.ok(hostClient.hostRoom.status === 'countdown' || hostClient.hostRoom.status === 'playing');
+
+    guestClient.sendInput({ right: true, bomb: true });
+    await guestClient.sendEmote('gg');
+    await new Promise((r) => setTimeout(r, 90));
+
+    const latestGuestSnap = guestSnaps[guestSnaps.length - 1];
+    assert.ok(latestGuestSnap && Array.isArray(latestGuestSnap.players) && latestGuestSnap.players.length >= 4, 'Guest received live 60Hz-simulated match snapshots from Host');
+    const guestInMatch = hostClient.hostRoom.players.find((p) => p.id === joined.id);
+    assert.equal(guestInMatch.emoteId, 'gg', 'Guest quick emote synced to Host engine');
+
+    await hostClient.backToLobby();
+    assert.equal(hostClient.hostRoom.status, 'lobby');
+    // Host closes room while guest is still connected -> guest MUST receive { status: 'closed' } cleanly!
+    await hostClient.leaveRoom();
+    assert.equal((await guestClient.listRooms()).length, 0, 'Room removed cleanly from public browser on host leave');
+    assert.equal(guestSnaps[guestSnaps.length - 1]?.status, 'closed', 'Guest received closed status cleanly when host closes room');
+    await guestClient.leaveRoom();
+  } finally {
+    await guestClient.leaveRoom();
+    await hostClient.leaveRoom();
+  }
+});

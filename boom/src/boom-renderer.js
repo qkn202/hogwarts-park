@@ -696,7 +696,7 @@ export class BoomRenderer {
 
   renderFloatingSwipeCompass(ctx, viewW, viewH) {
     const nav = this.touchNavVisual;
-    if (!nav || nav.mode !== 'swipe') return;
+    if (!nav || nav.mode !== 'swipe' || nav.renderedInDom) return;
     const anchor = this.clientToView(nav.anchorClientX, nav.anchorClientY);
     const finger = this.clientToView(nav.fingerClientX, nav.fingerClientY);
     if (!anchor || !finger) return;

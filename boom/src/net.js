@@ -1,4 +1,6 @@
-// HOGWARTS BOOM ONLINE v15.0 — Dual-Transport WebSocket + SSE 30Hz Multiplayer Client
+// HOGWARTS BOOM ONLINE — Unified Multiplayer Client (Node WS/SSE + Firebase RTDB / Firestore-WebRTC Hybrid)
+import { FirebaseBoomNetClient } from './firebase-net.js';
+import { resolveFirebaseConfig, resolveRemoteServerOrigin } from './firebase-config.js';
 
 const RECONNECT_BACKOFF_MS = [1000, 2000, 4000, 6000];
 const MAX_RECONNECT_ATTEMPTS = 6;
@@ -31,6 +33,36 @@ export class BoomNetClient {
     this.pingTimer = null;
     this._wsOpenTimer = null;
     this._streamGen = 0;
+    this.backend = 'none'; // 'node' | 'firebase' | 'none'
+    this.remoteOrigin = resolveRemoteServerOrigin();
+    this.firebaseClient = new FirebaseBoomNetClient();
+    this.firebaseClient.onSnapshot = (snap) => this._handleSnapshot(snap);
+    this.firebaseClient.onError = (msg) => {
+      if (this.onError) this.onError(msg);
+    };
+    this.firebaseClient.onStatus = (st) => {
+      if (this.backend !== 'firebase') return;
+      this.connected = st.connected;
+      this.reconnecting = st.reconnecting;
+      this.transport = st.transport;
+      this.pingMs = st.pingMs;
+      this._emitStatus();
+    };
+  }
+
+  _apiUrl(path) {
+    return this.remoteOrigin ? `${this.remoteOrigin}${path}` : path;
+  }
+
+  getBackendLabel() {
+    if (this.backend === 'firebase') {
+      const fb = resolveFirebaseConfig();
+      return fb.transportMode === 'rtdb' ? 'Firebase Realtime' : 'Firebase + WebRTC';
+    }
+    if (this.backend === 'node') {
+      return this.remoteOrigin ? `Máy chủ từ xa (${this.remoteOrigin})` : 'Máy chủ Boom Online';
+    }
+    return 'Chưa kết nối';
   }
 
   getStatus() {
@@ -51,7 +83,7 @@ export class BoomNetClient {
   }
 
   async fetchJson(url, opts = {}) {
-    const res = await fetch(url, {
+    const res = await fetch(this._apiUrl(url), {
       ...opts,
       headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }
     });
@@ -61,19 +93,41 @@ export class BoomNetClient {
   }
 
   async checkServer() {
+    // 1. Prefer live Node server.cjs (same-origin or configured remote server URL)
+    this.remoteOrigin = resolveRemoteServerOrigin();
     try {
       const d = await this.fetchJson('/api/health');
-      return Boolean(d && d.ok);
-    } catch (_) {
-      return false;
+      if (d && d.ok) {
+        this.backend = 'node';
+        return true;
+      }
+    } catch (_) {}
+
+    // 2. Fallback automatically to Firebase Realtime / Firestore+WebRTC for static hosting (GitHub Pages / hpvn-archive.net)!
+    if (this.firebaseClient.isConfigured()) {
+      const fbOk = await this.firebaseClient.checkServer();
+      if (fbOk) {
+        this.backend = 'firebase';
+        return true;
+      }
     }
+    this.backend = 'none';
+    return false;
   }
 
   async listRooms() {
+    if (this.backend === 'none') await this.checkServer();
+    if (this.backend === 'firebase') return this.firebaseClient.listRooms();
     return this.fetchJson('/api/boom/rooms');
   }
 
   async createRoom({ name, charId, mode, mapIndex, bossId, fillBots = true, balloonId, trailId, storeToken }) {
+    if (this.backend === 'none') await this.checkServer();
+    if (this.backend === 'firebase') {
+      const data = await this.firebaseClient.createRoom({ name, charId, mode, mapIndex, bossId, fillBots, balloonId, trailId });
+      this.session = this.firebaseClient.session;
+      return data;
+    }
     const payload = { name, charId, mode, mapIndex, fillBots };
     if (bossId) payload.bossId = bossId;
     if (balloonId) payload.balloonId = balloonId;
@@ -90,6 +144,12 @@ export class BoomNetClient {
   }
 
   async joinRoom({ code, name, charId, balloonId, trailId, storeToken }) {
+    if (this.backend === 'none') await this.checkServer();
+    if (this.backend === 'firebase') {
+      const data = await this.firebaseClient.joinRoom({ code, name, charId, balloonId, trailId });
+      this.session = this.firebaseClient.session;
+      return data;
+    }
     const payload = { code, name, charId };
     if (balloonId) payload.balloonId = balloonId;
     if (trailId) payload.trailId = trailId;
@@ -135,8 +195,15 @@ export class BoomNetClient {
   _openWebSocket(gen) {
     if (gen !== this._streamGen || !this.session) return;
     const q = new URLSearchParams(this.session).toString();
-    const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${wsProto}//${location.host}/api/boom/ws?${q}`;
+    let wsUrl;
+    if (this.remoteOrigin) {
+      const u = new URL(this.remoteOrigin);
+      const wsProto = u.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsUrl = `${wsProto}//${u.host}/api/boom/ws?${q}`;
+    } else {
+      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsUrl = `${wsProto}//${location.host}/api/boom/ws?${q}`;
+    }
 
     let ws;
     try {
@@ -247,7 +314,7 @@ export class BoomNetClient {
     }
 
     const q = new URLSearchParams(this.session).toString();
-    const es = new EventSource(`/api/boom/events?${q}`);
+    const es = new EventSource(this._apiUrl(`/api/boom/events?${q}`));
     this.es = es;
 
     es.onopen = () => {
@@ -309,7 +376,7 @@ export class BoomNetClient {
       if (gen !== this._streamGen || !this.connected || this.transport !== 'sse') return;
       const t0 = nowMs();
       try {
-        const res = await fetch('/api/health', { cache: 'no-store' });
+        const res = await fetch(this._apiUrl('/api/health'), { cache: 'no-store' });
         if (res.ok && gen === this._streamGen && this.transport === 'sse') {
           this.pingMs = Math.max(1, Math.round(nowMs() - t0));
           this._emitStatus();
@@ -420,6 +487,7 @@ export class BoomNetClient {
 
   async selectChar(charId, name, team, { balloonId, trailId, storeToken } = {}) {
     if (!this.session) return;
+    if (this.backend === 'firebase') return this.firebaseClient.selectChar(charId, name, team, { balloonId, trailId });
     const payload = { ...this.session, charId, name };
     if (team === 0 || team === 1) payload.team = team;
     if (balloonId) payload.balloonId = balloonId;
@@ -433,6 +501,7 @@ export class BoomNetClient {
 
   async updateSettings(settings) {
     if (!this.session) return;
+    if (this.backend === 'firebase') return this.firebaseClient.updateSettings(settings);
     return this.fetchJson('/api/boom/settings', {
       method: 'POST',
       body: JSON.stringify({ ...this.session, ...settings })
@@ -441,6 +510,7 @@ export class BoomNetClient {
 
   async startMatch() {
     if (!this.session) return;
+    if (this.backend === 'firebase') return this.firebaseClient.startMatch();
     return this.fetchJson('/api/boom/start', {
       method: 'POST',
       body: JSON.stringify({ ...this.session })
@@ -449,6 +519,7 @@ export class BoomNetClient {
 
   async backToLobby() {
     if (!this.session) return;
+    if (this.backend === 'firebase') return this.firebaseClient.backToLobby();
     return this.fetchJson('/api/boom/lobby', {
       method: 'POST',
       body: JSON.stringify({ ...this.session })
@@ -456,6 +527,11 @@ export class BoomNetClient {
   }
 
   async leaveRoom() {
+    if (this.backend === 'firebase') {
+      this.session = null;
+      await this.firebaseClient.leaveRoom();
+      return;
+    }
     const sess = this.session;
     this.session = null;
     this.closeStream();
@@ -470,6 +546,7 @@ export class BoomNetClient {
 
   async sendEmote(emoteId) {
     if (!this.session || !emoteId) return;
+    if (this.backend === 'firebase') return this.firebaseClient.sendEmote(emoteId);
     if (this.ws && typeof WebSocket !== 'undefined' && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify({ type: 'emote', emoteId }));
@@ -484,6 +561,10 @@ export class BoomNetClient {
 
   sendInput(input) {
     if (!this.session || !input) return;
+    if (this.backend === 'firebase') {
+      this.firebaseClient.sendInput(input);
+      return;
+    }
     const sig =
       `${input.up ? 1 : 0}${input.down ? 1 : 0}${input.left ? 1 : 0}${input.right ? 1 : 0}` +
       `${input.bomb ? 1 : 0}${input.needle ? 1 : 0}${input.dart ? 1 : 0}` +
@@ -505,7 +586,7 @@ export class BoomNetClient {
     }
 
     this.inputSeq = (this.inputSeq || 0) + 1;
-    fetch('/api/boom/input', {
+    fetch(this._apiUrl('/api/boom/input'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...this.session, seq: this.inputSeq, input })

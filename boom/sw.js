@@ -1,9 +1,9 @@
-// HOGWARTS BOOM ONLINE v17.4 — Subpath-Safe PWA Service Worker
+// HOGWARTS BOOM ONLINE v17.5 — Subpath-Safe PWA Service Worker
 // Never intercepts /api/* (REST, SSE, WebSocket) or sw.js.
 // Normalized cache keys (strips ?v= query strings to eliminate double caching).
 // Network-first for HTML/CSS/JS/shared (with offline /store -> store.html fallback); Stale-While-Revalidate for assets/*.png|webp & favicon.svg.
 
-const CACHE_NAME = 'hogwarts-boom-v17.4';
+const CACHE_NAME = 'hogwarts-boom-v17.5';
 const SHELL_PRECACHE = [
   './',
   './index.html',
@@ -20,6 +20,8 @@ const SHELL_PRECACHE = [
   './src/boom-renderer.js',
   './src/boom-sprites.js',
   './src/audio.js',
+  './src/firebase-config.js',
+  './src/firebase-net.js',
   './src/net.js',
   './src/asset-loader.js',
   './src/adventure-store.js',

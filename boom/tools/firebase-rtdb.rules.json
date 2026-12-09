@@ -1,0 +1,50 @@
+{
+  "rules": {
+    "hogwarts_boom_rooms": {
+      ".read": true,
+      "$code": {
+        ".write": "!data.exists() || !newData.exists() || (now - data.child('meta/updatedAt').val() > 45000)",
+        ".validate": "$code.matches(/^[A-Z0-9]{6}$/)",
+        "meta": {
+          ".write": "!newData.exists() || ((!data.exists() || data.child('host').val() === newData.child('host').val()) && newData.hasChildren(['code', 'host', 'mode', 'status', 'updatedAt']))",
+          ".validate": "newData.hasChildren(['code', 'host', 'mode', 'status', 'updatedAt'])",
+          "code": { ".validate": "newData.isString() && newData.val() === $code" },
+          "host": { ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 64" },
+          "hostName": { ".validate": "newData.isString() && newData.val().length <= 24" },
+          "mode": { ".validate": "newData.isString() && (newData.val() === 'ffa' || newData.val() === 'team' || newData.val() === 'boss' || newData.val() === 'royale')" },
+          "status": { ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'countdown' || newData.val() === 'playing' || newData.val() === 'finished' || newData.val() === 'closed')" },
+          "mapIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 16" },
+          "playerCount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20" },
+          "maxPlayers": { ".validate": "newData.isNumber() && newData.val() >= 2 && newData.val() <= 20" },
+          "updatedAt": { ".validate": "newData.isNumber()" }
+        },
+        "lobbyPlayers": {
+          "$pid": {
+            ".write": "$pid.matches(/^[a-zA-Z0-9_-]{6,64}$/)",
+            ".validate": "newData.hasChildren(['id', 'name', 'charId']) && newData.child('id').val() === $pid && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('charId').isString() && newData.child('charId').val().length <= 32"
+          }
+        },
+        "inputs": {
+          "$pid": {
+            ".write": "$pid.matches(/^[a-zA-Z0-9_-]{6,64}$/)",
+            ".validate": "newData.hasChildren(['seq'])"
+          }
+        },
+        "emotes": {
+          "$pid": {
+            ".write": "$pid.matches(/^[a-zA-Z0-9_-]{6,64}$/)",
+            ".validate": "newData.child('emoteId').isString() && newData.child('emoteId').val().length <= 16"
+          }
+        },
+        "pings": {
+          "$pid": {
+            ".write": "$pid.matches(/^[a-zA-Z0-9_-]{6,64}$/)"
+          }
+        },
+        "snap": {
+          ".write": "!newData.exists() || root.child('hogwarts_boom_rooms').child($code).child('meta').exists()"
+        }
+      }
+    }
+  }
+}

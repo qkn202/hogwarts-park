@@ -721,14 +721,15 @@ const hud = new BoomHUD(renderer.atlas, {
     if (!ok) {
       hud.setStaticHostDetected?.(true);
       if (!silent) {
-        hud.setOnlineMessage('Chế độ tĩnh không có máy chủ Node — chọn chơi Offline đấu AI hoặc chạy "node server.cjs" để chơi Online.', true);
+        hud.setOnlineMessage('Chưa có máy chủ Online — điền firebaseConfig trong boom/src/firebase-config.js (hoặc tiêm window.HOGWARTS_BOOM_FIREBASE_CONFIG) để chơi nhiều người khác mạng!', true);
       }
       hud.renderOpenRooms([]);
       return;
     }
     hud.setStaticHostDetected?.(false);
     if (!silent) {
-      hud.setOnlineMessage('Đã kết nối máy chủ Boom Online! Tạo phòng mới hoặc vào phòng đang mở.', false);
+      const backendName = net.getBackendLabel?.() || 'Boom Online';
+      hud.setOnlineMessage(`Đã kết nối ${backendName}! Tạo phòng mới hoặc nhập mã 6 ký tự để chơi nhiều người khác mạng.`, false);
     }
     try {
       hud.renderOpenRooms(await net.listRooms());
@@ -1048,7 +1049,7 @@ net.onSnapshot = (snap) => {
         kills: me?.kills || 0,
         rescues: me?.rescues || 0,
         bossDamage: me?.bossDamage || 0
-      }, net.session);
+      }, net.backend === 'node' ? net.session : null);
       const qRes = recordMatchQuestStats({
         matchesPlayed: 1,
         wins: didWin ? 1 : 0,
@@ -1178,6 +1179,7 @@ document.addEventListener('visibilitychange', () => {
 const swipeSteer = createDynamicSwipeController();
 const touchNav = {
   activePointerId: null,
+  startedOnCanvas: false,
   mode: 'none', // 'none' | 'pending' | 'swipe' | 'tap'
   goalX: 0,
   goalY: 0,
@@ -1185,6 +1187,72 @@ const touchNav = {
   lastHapticAt: 0,
   hintDismissed: ftueFlags.mobileHintDismissed
 };
+
+const arenaFrameEl = document.querySelector('.arena-frame');
+const domSwipeCompassEl = document.getElementById('mobile-swipe-compass');
+const domSwipeKnobEl = domSwipeCompassEl?.querySelector('.msc-knob') || null;
+const domSwipeArrowEls = domSwipeCompassEl
+  ? {
+      up: domSwipeCompassEl.querySelector('[data-dir="up"]'),
+      down: domSwipeCompassEl.querySelector('[data-dir="down"]'),
+      left: domSwipeCompassEl.querySelector('[data-dir="left"]'),
+      right: domSwipeCompassEl.querySelector('[data-dir="right"]')
+    }
+  : null;
+let cachedArenaFrameRect = null;
+let domSwipeCompassVisible = false;
+
+function refreshArenaFrameRect() {
+  if (!arenaFrameEl || typeof arenaFrameEl.getBoundingClientRect !== 'function') {
+    cachedArenaFrameRect = null;
+    return null;
+  }
+  const r = arenaFrameEl.getBoundingClientRect();
+  cachedArenaFrameRect = (r && r.width > 0 && r.height > 0)
+    ? { left: r.left, top: r.top, width: r.width, height: r.height }
+    : null;
+  return cachedArenaFrameRect;
+}
+
+function syncDomSwipeCompass(vis) {
+  if (!domSwipeCompassEl) return;
+  if (!vis) {
+    if (domSwipeCompassVisible) {
+      domSwipeCompassVisible = false;
+      domSwipeCompassEl.classList.remove('active');
+    }
+    return;
+  }
+  const rect = cachedArenaFrameRect || refreshArenaFrameRect();
+  if (!rect || rect.width <= 0 || rect.height <= 0) return;
+
+  const ringR = 32;
+  const ax = Math.max(ringR + 4, Math.min(rect.width - ringR - 4, vis.anchorClientX - rect.left));
+  const ay = Math.max(ringR + 4, Math.min(rect.height - ringR - 4, vis.anchorClientY - rect.top));
+  const dx = vis.fingerClientX - vis.anchorClientX;
+  const dy = vis.fingerClientY - vis.anchorClientY;
+  const dist = Math.hypot(dx, dy);
+  const clamped = Math.min(dist, ringR * 0.56);
+  const kx = dist > 0.001 ? (dx / dist) * clamped : 0;
+  const ky = dist > 0.001 ? (dy / dist) * clamped : 0;
+
+  domSwipeCompassEl.style.transform = `translate3d(${ax.toFixed(1)}px, ${ay.toFixed(1)}px, 0)`;
+  if (domSwipeKnobEl) {
+    domSwipeKnobEl.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
+  }
+  if (domSwipeArrowEls) {
+    for (const dir of ['up', 'down', 'left', 'right']) {
+      const aEl = domSwipeArrowEls[dir];
+      if (!aEl) continue;
+      aEl.classList.toggle('is-active', vis.activeDir === dir);
+      aEl.classList.toggle('is-buffered', vis.bufferedDir === dir);
+    }
+  }
+  if (!domSwipeCompassVisible) {
+    domSwipeCompassVisible = true;
+    domSwipeCompassEl.classList.add('active');
+  }
+}
 
 const touchHintEl = document.getElementById('mobile-touch-hint');
 const desktopHintEl = document.getElementById('desktop-controls-hint');
@@ -1254,10 +1322,12 @@ function setTouchMoveDir(up, down, left, right) {
 
 clearTouchNavigation = () => {
   touchNav.activePointerId = null;
+  touchNav.startedOnCanvas = false;
   touchNav.mode = 'none';
   touchNav.expiresAt = 0;
   swipeSteer.reset();
   setTouchMoveDir(false, false, false, false);
+  syncDomSwipeCompass(null);
   renderer.setTouchNavVisual?.(null);
 };
 
@@ -1522,7 +1592,13 @@ function updateTouchNavigation(now) {
 
     const flags = dirToFlags(outDir);
     setTouchMoveDir(flags.up, flags.down, flags.left, flags.right);
-    renderer.setTouchNavVisual?.({
+    // In Mobile Toàn cảnh (fit) mode — or whenever dragging inside the dark letterbox area outside #boom-canvas —
+    // render the floating swipe compass in the full-frame DOM overlay so it tracks the thumb cleanly in the black space!
+    const useDomCompass = Boolean(
+      domSwipeCompassEl &&
+      ((state.isMobileLayout && state.mobileZoomMode === 'fit') || !touchNav.startedOnCanvas)
+    );
+    const visPayload = {
       mode: 'swipe',
       anchorClientX: steerVis.anchorClientX,
       anchorClientY: steerVis.anchorClientY,
@@ -1530,10 +1606,14 @@ function updateTouchNavigation(now) {
       fingerClientY: steerVis.fingerClientY,
       radiusPx: steerVis.radiusPx,
       activeDir: outDir,
-      bufferedDir: buffered ? wantDir : null
-    });
+      bufferedDir: buffered ? wantDir : null,
+      renderedInDom: useDomCompass
+    };
+    syncDomSwipeCompass(useDomCompass ? visPayload : null);
+    renderer.setTouchNavVisual?.(visPayload);
     return;
   }
+  syncDomSwipeCompass(null);
 
   // Mode B: Quick-Tap Hands-Free BFS Pathfinding
   if (touchNav.mode === 'tap' && now > touchNav.expiresAt) {
@@ -1607,31 +1687,42 @@ function updateTouchNavigation(now) {
 }
 
 (function initDirectCanvasTouch() {
-  if (!canvas) return;
+  const steerSurface = arenaFrameEl || canvas;
+  if (!steerSurface) return;
 
-  canvas.addEventListener('pointerdown', (e) => {
+  steerSurface.addEventListener('pointerdown', (e) => {
     if (hud.el.gameView.hidden || state.paused) return;
     if (!state.isMobileLayout && e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
     if (hud.el.sideHud?.classList.contains('drawer-open')) return;
+    // Never hijack clicks on interactive overlays inside .arena-frame (buttons, dismiss pills, etc.)
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('button, a, input, select, textarea, [data-touch]')) {
+      return;
+    }
+    const startedOnCanvas = e.target === canvas;
+    // Outside #boom-canvas (dark letterbox space in Mobile Toàn cảnh mode), enable floating swipe joystick!
+    if (!startedOnCanvas && !state.isMobileLayout) return;
     e.preventDefault();
     audio.unlock();
     dismissTouchHint();
-    // Refresh cached canvas rect once on pointerdown in case #boss-hp-bar or mobile browser chrome shifted rect.top
+    // Refresh cached rects once on pointerdown in case #boss-hp-bar or mobile browser chrome shifted layout
     renderer.refreshCanvasClientRect?.();
+    refreshArenaFrameRect();
 
     if (touchNav.activePointerId !== null) return;
 
     // Immediately pause any ongoing Tap-to-Move auto-walk on new touch for instant stop/steer safety
     touchNav.activePointerId = e.pointerId;
+    touchNav.startedOnCanvas = startedOnCanvas;
     touchNav.mode = 'pending';
     touchNav.expiresAt = 0;
     setTouchMoveDir(false, false, false, false);
+    syncDomSwipeCompass(null);
     renderer.setTouchNavVisual?.(null);
     swipeSteer.begin(e.clientX, e.clientY, performance.now());
-    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    try { steerSurface.setPointerCapture(e.pointerId); } catch (_) {}
   });
 
-  canvas.addEventListener('pointermove', (e) => {
+  steerSurface.addEventListener('pointermove', (e) => {
     if (e.pointerId !== touchNav.activePointerId) return;
     e.preventDefault();
     const now = performance.now();
@@ -1648,10 +1739,15 @@ function updateTouchNavigation(now) {
   const endCanvasPointer = (e) => {
     if (e.pointerId !== touchNav.activePointerId) return;
     const now = performance.now();
+    const startedOnCanvas = touchNav.startedOnCanvas;
     const { wasQuickTap, tapX, tapY } = swipeSteer.end(now, e.type !== 'pointerup');
     touchNav.activePointerId = null;
+    touchNav.startedOnCanvas = false;
+    syncDomSwipeCompass(null);
 
-    if (wasQuickTap) {
+    // Quick-Tap BFS pathfinding applies ONLY to taps on the arena canvas itself;
+    // a quick tap in the dark letterbox region simply stops movement safely!
+    if (wasQuickTap && startedOnCanvas) {
       const w = renderer.screenToWorld?.(tapX, tapY);
       const src = state.isOnline ? state.onlineSnap : state.localRoom;
       const me = src?.players?.find((p) => p.id === state.myId);
@@ -1670,9 +1766,9 @@ function updateTouchNavigation(now) {
     clearTouchNavigation();
   };
 
-  canvas.addEventListener('pointerup', endCanvasPointer);
-  canvas.addEventListener('pointercancel', endCanvasPointer);
-  canvas.addEventListener('lostpointercapture', endCanvasPointer);
+  steerSurface.addEventListener('pointerup', endCanvasPointer);
+  steerSurface.addEventListener('pointercancel', endCanvasPointer);
+  steerSurface.addEventListener('lostpointercapture', endCanvasPointer);
 })();
 
 // Mobile Touch Action Pads (Bomb, Ultimate [R], Remote [X], Throw [F], Needle [E], Dart [Q])
@@ -1779,6 +1875,7 @@ function syncMobileViewport() {
   }
   state.canvasCssW = canvas?.clientWidth || state.canvasCssW || 0;
   state.canvasCssH = canvas?.clientHeight || state.canvasCssH || 0;
+  refreshArenaFrameRect();
   hud.updateMobileZoomButton(state.mobileZoomMode, isMobile);
   renderer.setViewportProfile({
     isMobile,
