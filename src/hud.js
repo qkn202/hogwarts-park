@@ -2239,10 +2239,19 @@ export class BoomHUD {
       text = 'Đang kết nối lại...';
       quality = 'warn';
     } else if (status.connected) {
-      const proto = status.transport === 'ws' ? 'WS' : 'SSE';
+      const proto = status.transport === 'ws'
+        ? 'WS'
+        : status.transport === 'fb-rtdb'
+          ? 'FB'
+          : status.transport === 'fb-p2p'
+            ? 'P2P'
+            : status.transport === 'fb-fs'
+              ? 'FS'
+              : 'SSE';
       const ms = typeof status.pingMs === 'number' ? `${status.pingMs}ms` : '--ms';
       text = `${proto} · ${ms}`;
-      if (status.transport === 'ws' && (status.pingMs === null || status.pingMs < 90)) {
+      const fastTransport = status.transport === 'ws' || status.transport === 'fb-rtdb' || status.transport === 'fb-p2p';
+      if (fastTransport && (status.pingMs === null || status.pingMs < 100)) {
         quality = 'good';
       } else if (status.pingMs !== null && status.pingMs >= 200) {
         quality = 'bad';
