@@ -3,7 +3,7 @@
 // Tier 1 Match: Active match characters + map theme tiles/walls + mounts + active boss (concurrency <= 8)
 // Tier 2 Store / Preview: Portraits + on-demand single character front preview
 
-export const ASSET_VERSION = '17.4';
+export const ASSET_VERSION = '17.6';
 const DEFAULT_MANIFEST_URL = `./assets/manifest.json?v=${ASSET_VERSION}`;
 const MAX_CONCURRENT_LOADS = 8;
 const DEFAULT_STARTER_IDS = Object.freeze(['harry', 'hermione', 'ron', 'dobby']);

@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./style.css?v=17.5" />
+  <link rel="stylesheet" href="./style.css?v=17.6" />
 </head>
 <body>
   <div id="app">
@@ -161,28 +161,28 @@
               <!-- AAA 4-Boss Visual Selector (shown ONLY in Boss Raid mode!) -->
               <div id="boss-picker-bar" class="boss-picker-bar aaa-boss-grid" hidden role="radiogroup" aria-label="Chọn 4 Trùm Hogwarts">
                 <button type="button" role="radio" aria-checked="true" tabindex="0" class="boss-chip aaa-boss-card active" data-boss="basilisk" style="--boss-col:#22c55e" title="Tử Xà Basilisk (24 HP) — Phun bóng độc &amp; trườn phá tường, nổi giận dưới 50% HP!">
-                  <img src="./assets/boss/basilisk_normal.png?v=17.4" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
+                  <img src="./assets/boss/basilisk_normal.webp?v=17.6" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Basilisk</strong>
                     <span class="boss-card-hp">24 HP</span>
                   </span>
                 </button>
                 <button type="button" role="radio" aria-checked="false" tabindex="-1" class="boss-chip aaa-boss-card" data-boss="dementor" style="--boss-col:#38bdf8" title="Giám Ngục Dementor (26 HP) — Sương băng làm chậm &amp; độn thổ băng giá pha 2!">
-                  <img src="./assets/boss/dementor_normal.png?v=17.4" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
+                  <img src="./assets/boss/dementor_normal.webp?v=17.6" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Dementor</strong>
                     <span class="boss-card-hp">26 HP</span>
                   </span>
                 </button>
                 <button type="button" role="radio" aria-checked="false" tabindex="-1" class="boss-chip aaa-boss-card" data-boss="horntail" style="--boss-col:#f97316" title="Rồng Đuôi Gai Hungary (28 HP) — Khạc tia lửa dọc hàng dài &amp; thả thùng pháo nổ!">
-                  <img src="./assets/boss/horntail_normal.png?v=17.4" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
+                  <img src="./assets/boss/horntail_normal.webp?v=17.6" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Rồng Đuôi Gai</strong>
                     <span class="boss-card-hp">28 HP</span>
                   </span>
                 </button>
                 <button type="button" role="radio" aria-checked="false" tabindex="-1" class="boss-chip aaa-boss-card" data-boss="voldemort" style="--boss-col:#a855f7" title="Chúa Tể Voldemort (32 HP) — Độn thổ Avada Kedavra chữ thập &amp; cầu phép hắc ám pha 2!">
-                  <img src="./assets/boss/voldemort_normal.png?v=17.4" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
+                  <img src="./assets/boss/voldemort_normal.webp?v=17.6" alt="" class="boss-card-img" width="44" height="44" loading="lazy" decoding="async" />
                   <span class="boss-card-meta">
                     <strong class="boss-card-name">Voldemort</strong>
                     <span class="boss-card-hp">32 HP</span>
@@ -280,8 +280,11 @@
                 </div>
                 <div id="lobby-roster" class="lobby-roster"></div>
                 <div class="lobby-foot">
-                  <span id="lobby-hint" class="hint">Phòng tự điền AI Bot thông minh cho đủ 4 phù thủy khi bắt đầu.</span>
-                  <button id="btn-online-start" type="button" class="g-btn emerald">BẮT ĐẦU TRẬN ONLINE →</button>
+                  <span id="lobby-hint" class="hint">Chưa tự thêm Bot AI — đợi thêm bạn vào hoặc Chủ phòng bấm "＋ Thêm Bot AI".</span>
+                  <div class="lobby-foot-actions">
+                    <button id="btn-lobby-fill-bots" type="button" class="g-btn sky sm lobby-bot-toggle" aria-pressed="false" title="Chỉ chủ phòng mới bật/tắt việc điền Bot AI vào các ô trống">＋ THÊM BOT AI</button>
+                    <button id="btn-online-start" type="button" class="g-btn emerald">BẮT ĐẦU TRẬN ONLINE →</button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -702,6 +705,6 @@
     </section>
   </div>
 
-  <script type="module" src="./src/main.js?v=17.5"></script>
+  <script type="module" src="./src/main.js?v=17.6"></script>
 </body>
 </html>

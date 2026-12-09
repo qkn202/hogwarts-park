@@ -46,7 +46,7 @@ import {
 } from './adventure-store.js';
 import { playSharedUiChime } from './audio.js';
 
-const ASSET_VER = '17.4';
+const ASSET_VER = '17.6';
 const PLAYER_NAME_STORAGE_KEY = 'hogwarts_boom_player_name_v1';
 const CLASSIC_PORTRAIT_IDS = new Set(['harry', 'hermione', 'ron', 'draco', 'luna', 'hagrid']);
 
@@ -260,6 +260,7 @@ export class BoomHUD {
     this.lastUnlockedSig = '';
     this.selectedMode = 'ffa'; // ffa | adventure | royale | team | boss | online
     this.onlineMode = 'ffa';
+    this.onlineFillBots = false;
     this.selectedMapIndex = 0;
     this.selectedBossId = 'basilisk';
     this.adventureActId = 1;
@@ -385,6 +386,7 @@ export class BoomHUD {
       btnCreateRoom: document.getElementById('btn-create-room'),
       btnJoinRoom: document.getElementById('btn-join-room'),
       btnRefreshRooms: document.getElementById('btn-refresh-rooms'),
+      btnLobbyFillBots: document.getElementById('btn-lobby-fill-bots'),
       btnOnlineStart: document.getElementById('btn-online-start'),
       btnOnlineLeave: document.getElementById('btn-online-leave'),
       // Boss Raid HP Bar & Corner Minimap
@@ -1023,8 +1025,8 @@ export class BoomHUD {
     const portraitBase = portraitMetaPath
       ? (portraitMetaPath.startsWith('/') ? `.${portraitMetaPath}` : portraitMetaPath)
       : CLASSIC_PORTRAIT_IDS.has(charId)
-        ? `./assets/portraits/${encodeURIComponent(charId)}.png`
-        : `./assets/chars/${encodeURIComponent(charId)}_portrait.png`;
+        ? `./assets/portraits/${encodeURIComponent(charId)}.webp`
+        : `./assets/chars/${encodeURIComponent(charId)}_portrait.webp`;
     return `${portraitBase}?v=${ASSET_VER}`;
   }
 
@@ -1634,7 +1636,7 @@ export class BoomHUD {
         imgEl.hidden = true;
         if (canvasEl) canvasEl.hidden = false;
       };
-      probe.src = `./assets/items/item_${kind}.png?v=${ASSET_VER}`;
+      probe.src = `./assets/items/item_${kind}.webp?v=${ASSET_VER}`;
     };
 
     tryItemPng('needle', this.el.imgNeedle, this.el.iconNeedle);
@@ -1771,6 +1773,13 @@ export class BoomHUD {
     });
     this.el.btnOnlineStart.addEventListener('click', () => this.cb.onStartOnline());
     this.el.btnOnlineLeave.addEventListener('click', () => this.cb.onLeaveOnline());
+
+    if (this.el.btnLobbyFillBots) {
+      this.el.btnLobbyFillBots.addEventListener('click', () => {
+        if (this.el.btnLobbyFillBots.disabled) return;
+        this.cb.onOnlineSettings({ fillBots: !this.onlineFillBots });
+      });
+    }
 
     this.el.lobbyModeSelect.addEventListener('change', () => {
       const nextMode = this.el.lobbyModeSelect.value;
@@ -2320,6 +2329,7 @@ export class BoomHUD {
       this.el.mapStrip.querySelectorAll('.map-pill').forEach((btn) => { btn.disabled = false; });
       if (this.el.lobbyRoster) this.el.lobbyRoster.classList.remove('royale-lobby');
       if (this.el.lobbyBossSelect) this.el.lobbyBossSelect.hidden = true;
+      this.onlineFillBots = false;
       this.onlineMode = MAPS[this.selectedMapIndex]?.isMega ? 'royale' : 'ffa';
       this.syncModeUI();
       return;
@@ -2367,22 +2377,48 @@ export class BoomHUD {
       }
     }
 
-    if (isRoyaleLobby) {
-      for (let seat = humans.length + 1; seat <= maxPlayers; seat++) {
-        const slot = document.createElement('div');
-        slot.className = 'roster-item bot-slot';
-        slot.textContent = `#${seat} · Bot`;
-        this.el.lobbyRoster.appendChild(slot);
+    const fillBots = Boolean(snap.fillBots);
+    this.onlineFillBots = fillBots;
+    const openSlots = Math.max(0, maxPlayers - humans.length);
+
+    for (let seat = humans.length + 1; seat <= maxPlayers; seat++) {
+      const slot = document.createElement('div');
+      if (fillBots) {
+        slot.className = 'roster-item bot-slot is-filled';
+        slot.textContent = isRoyaleLobby ? `#${seat} · 🤖 Bot` : `#${seat} · 🤖 Bot AI`;
+      } else {
+        slot.className = 'roster-item bot-slot empty-slot';
+        slot.textContent = isRoyaleLobby ? `#${seat} · Trống` : `#${seat} · Chờ người`;
       }
+      this.el.lobbyRoster.appendChild(slot);
     }
 
     if (this.el.lobbyHint) {
-      this.el.lobbyHint.textContent = isRoyaleLobby
-        ? `${humans.length}/${maxPlayers} người chơi · tự điền Bot đủ ${maxPlayers} phù thủy`
-        : `${humans.length}/${maxPlayers} người chơi · tự điền AI Bot thông minh cho đủ ${maxPlayers} phù thủy khi bắt đầu.`;
+      if (fillBots) {
+        this.el.lobbyHint.textContent = openSlots > 0
+          ? `${humans.length}/${maxPlayers} người chơi · Chủ phòng đã bật điền ${openSlots} Bot AI khi bắt đầu.`
+          : `${humans.length}/${maxPlayers} người chơi · Phòng đã đủ người chơi!`;
+      } else if (snap.mode === 'boss') {
+        this.el.lobbyHint.textContent = `${humans.length}/${maxPlayers} người chơi · Không tự thêm Bot AI — có thể đấu Trùm ngay hoặc Chủ phòng bấm "＋ Thêm Bot AI".`;
+      } else if (humans.length < 2) {
+        this.el.lobbyHint.textContent = `${humans.length}/${maxPlayers} người chơi · Chưa có Bot AI — đợi thêm bạn vào hoặc Chủ phòng bấm "＋ Thêm Bot AI".`;
+      } else {
+        this.el.lobbyHint.textContent = `${humans.length}/${maxPlayers} người chơi · Đấu thuần người chơi (0 Bot AI). Chủ phòng có thể bấm "＋ Thêm Bot AI" nếu muốn.`;
+      }
     }
 
     const isHost = snap.host === myId;
+    if (this.el.btnLobbyFillBots) {
+      this.el.btnLobbyFillBots.disabled = !isHost;
+      this.el.btnLobbyFillBots.setAttribute('aria-pressed', fillBots ? 'true' : 'false');
+      this.el.btnLobbyFillBots.classList.toggle('is-on', fillBots);
+      this.el.btnLobbyFillBots.textContent = isHost
+        ? (fillBots ? '🤖 BOT AI: BẬT (TẮT)' : '＋ THÊM BOT AI')
+        : (fillBots ? '🤖 BOT AI: BẬT' : '🤖 BOT AI: TẮT');
+      this.el.btnLobbyFillBots.title = isHost
+        ? (fillBots ? 'Bấm để tắt điền Bot AI (chỉ đấu người thật)' : 'Bấm để điền Bot AI vào các ô trống khi bắt đầu trận')
+        : 'Chỉ chủ phòng mới bật/tắt việc thêm Bot AI';
+    }
     this.el.lobbyModeSelect.disabled = !isHost;
     this.el.lobbyModeSelect.value = snap.mode || 'ffa';
     this.onlineMode = snap.mode || 'ffa';
@@ -2396,12 +2432,18 @@ export class BoomHUD {
       btn.classList.toggle('active', Number(btn.dataset.team) === this.selectedTeam);
     });
     this.el.mapStrip.querySelectorAll('.map-pill').forEach((btn) => { btn.disabled = !isHost; });
-    this.el.btnOnlineStart.disabled = !isHost;
-    this.el.btnOnlineStart.textContent = isHost
-      ? (isRoyaleLobby
-        ? (snap.mode === 'team' ? 'VÀO ĐẠI CHIẾN 10v10 ONLINE →' : 'VÀO ĐẠI CHIẾN 20P ONLINE →')
-        : 'BẮT ĐẦU TRẬN ONLINE →')
-      : 'ĐANG ĐỢI CHỦ PHÒNG BẮT ĐẦU...';
+    const needsOpponent = snap.mode !== 'boss' && !fillBots && humans.length < 2;
+    this.el.btnOnlineStart.disabled = !isHost || needsOpponent;
+    this.el.btnOnlineStart.title = needsOpponent
+      ? 'Đợi thêm người chơi vào phòng hoặc bấm "＋ Thêm Bot AI" trước khi bắt đầu'
+      : '';
+    this.el.btnOnlineStart.textContent = !isHost
+      ? 'ĐANG ĐỢI CHỦ PHÒNG BẮT ĐẦU...'
+      : (needsOpponent
+        ? 'CẦN ≥2 NGƯỜI / BẬT BOT'
+        : (isRoyaleLobby
+          ? (snap.mode === 'team' ? 'VÀO ĐẠI CHIẾN 10v10 ONLINE →' : 'VÀO ĐẠI CHIẾN 20P ONLINE →')
+          : 'BẮT ĐẦU TRẬN ONLINE →'));
     this.syncModeUI();
   }
 
@@ -2722,17 +2764,25 @@ export class BoomHUD {
     this.el.hudClock.classList.toggle('sudden', Boolean(snap.suddenDeath));
     this.el.hudMapName.textContent = isAdventureHud ? snap.adventure.title : map.name;
 
+    const me = players.find((p) => p.id === myId) || players[0];
+    const myTeam = me && (me.team === 0 || me.team === 1) ? me.team : -1;
+    const isMyRed = snap.mode === 'team' && myTeam === 0;
+    const isMyBlue = snap.mode === 'team' && myTeam === 1;
+
     const activeBossDef = BOSS_BY_ID[snap.boss?.bossId || snap.bossId] || BOSSES[0];
     const bossModeBadge = `SĂN ${activeBossDef.emoji} ${BOSS_SHORT_LABEL[activeBossDef.id] || activeBossDef.name.toUpperCase()}`;
+    const teamSuffix = isMyRed ? ' · ĐỘI ĐỎ' : (isMyBlue ? ' · ĐỘI XANH' : '');
     const modeLabels = {
       ffa: isRoyaleHud ? 'ĐẠI CHIẾN 20 NGƯỜI' : 'ĐẤU TỰ DO (4 NGƯỜI)',
       royale: 'ĐẠI CHIẾN 20 NGƯỜI',
-      team: isRoyaleHud ? 'ĐẠI CHIẾN 10v10' : 'CHIA ĐỘI 2v2',
+      team: (isRoyaleHud ? 'ĐẠI CHIẾN 10v10' : '🛡️ 2v2') + teamSuffix,
       boss: bossModeBadge,
       adventure: `🗺️ PHIÊU LƯU · TẦNG #${snap.adventure?.stage || 1}`
     };
     this.el.hudModeBadge.textContent =
       modeLabels[snap.mode] || (GAME_MODES[snap.mode]?.name || 'ĐẤU TỰ DO (4 NGƯỜI)').toUpperCase();
+    this.el.hudModeBadge.classList.toggle('my-team-red', isMyRed);
+    this.el.hudModeBadge.classList.toggle('my-team-blue', isMyBlue);
 
     if (this.el.miniClock) {
       this.el.miniClock.textContent = clockStr;
@@ -2753,7 +2803,6 @@ export class BoomHUD {
     const isMegaNonRoyale = Boolean(snap.isMega && !isRoyaleHud);
     if (this.el.cornerMinimap) this.el.cornerMinimap.hidden = !Boolean(snap.isMega);
 
-    const me = players.find((p) => p.id === myId) || players[0];
     const aliveCount = typeof snap.aliveCount === 'number'
       ? snap.aliveCount
       : players.filter((p) => getPlayerState(p) !== 'dead').length;
@@ -2837,13 +2886,36 @@ export class BoomHUD {
       }
     } else if (!isRoyaleHud) {
       if (this.el.miniHearts) this.el.miniHearts.hidden = true;
-      if (this.el.miniAlive) this.el.miniAlive.hidden = true;
+      if (this.el.miniAlive) {
+        if (snap.mode === 'team' && myTeam !== -1) {
+          let t0Alive = 0;
+          let t1Alive = 0;
+          for (const p of players) {
+            if (getPlayerState(p) === 'dead') continue;
+            if (p.team === 0) t0Alive++;
+            else if (p.team === 1) t1Alive++;
+          }
+          this.el.miniAlive.hidden = false;
+          this.el.miniAlive.textContent = isMyRed
+            ? `ĐỎ ${t0Alive}-${t1Alive}`
+            : `XANH ${t1Alive}-${t0Alive}`;
+          this.el.miniAlive.title = isMyRed
+            ? `Đội của bạn: ĐỘI ĐỎ (${t0Alive} sống vs ${t1Alive} Đội Xanh)`
+            : `Đội của bạn: ĐỘI XANH (${t1Alive} sống vs ${t0Alive} Đội Đỏ)`;
+          this.el.miniAlive.classList.remove('final-circle');
+          this.el.miniAlive.classList.toggle('my-team-red', isMyRed);
+          this.el.miniAlive.classList.toggle('my-team-blue', isMyBlue);
+        } else {
+          this.el.miniAlive.hidden = true;
+          this.el.miniAlive.classList.remove('my-team-red', 'my-team-blue');
+        }
+      }
 
       // 4 Option 5A Portrait Cards (structural memoization -> zero animation flicker during bubble trap!)
       const structSig =
         players
           .map((p) => `${p.id}|${p.charId}|${p.name}|${p.team}|${getPlayerState(p)}|${p.kills || 0}|${p.rescues || 0}`)
-          .join(';') + `|${snap.mode}|${myId}|${this.assetRev}`;
+          .join(';') + `|${snap.mode}|${myId}|${myTeam}|${this.assetRev}`;
 
       if (structSig !== this.lastRosterSig) {
         this.lastRosterSig = structSig;
@@ -2855,6 +2927,7 @@ export class BoomHUD {
           const def = CHAR_BY_ID[p.charId] || CHARACTERS[0];
           const st = getPlayerState(p);
           const isMe = p.id === myId;
+          const isAlly = !isMe && snap.mode === 'team' && myTeam !== -1 && p.team === myTeam;
           const isTrapped = st === 'trapped';
           const isDead = st === 'dead';
           const isUrgent = isTrapped && (p.trapTimer || 0) <= 1.8;
@@ -2863,8 +2936,8 @@ export class BoomHUD {
           const teamTag = snap.mode === 'team' ? (p.team === 0 ? '[ĐỎ] ' : '[XANH] ') : '';
 
           const card = document.createElement('div');
-          card.className = `roster-card-5a ${isMe ? 'me' : ''} ${isTrapped ? 'trapped' : ''} ${isDead ? 'dead' : ''} ${justRescued ? 'rescue-flash' : ''} ${teamCls}`.trim();
-          card.title = `${p.name} (${def.shortName}) · Hạ: ${p.kills || 0} · Cứu: ${p.rescues || 0}`;
+          card.className = `roster-card-5a ${isMe ? 'me' : ''} ${isAlly ? 'ally' : ''} ${isTrapped ? 'trapped' : ''} ${isDead ? 'dead' : ''} ${justRescued ? 'rescue-flash' : ''} ${teamCls}`.trim();
+          card.title = `${p.name} (${def.shortName})${isAlly ? ' · ĐỒNG ĐỘI' : ''} · Hạ: ${p.kills || 0} · Cứu: ${p.rescues || 0}`;
           if (justRescued) {
             card.addEventListener('animationend', (e) => {
               if (e.animationName === 'rescueCardFlash') card.classList.remove('rescue-flash');
@@ -2881,11 +2954,20 @@ export class BoomHUD {
             ? `<div class="bubble-trap-overlay${isUrgent ? ' urgent' : ''}"><span class="bubble-rainbow-rim" aria-hidden="true"></span></div>`
             : '';
 
+          const roleBadgeHtml = snap.mode === 'team'
+            ? (isAlly
+              ? `<span class="roster-team-tag ${isTrapped ? 'is-rescue' : 'is-ally'}">${isTrapped ? 'CỨU!' : 'ĐỒNG ĐỘI'}</span>`
+              : isMe
+                ? '<span class="roster-team-tag is-me">BẠN</span>'
+                : '')
+            : '';
+
           const koHtml = (p.kills || 0) > 0 ? `<span class="roster-ko-count">★${p.kills}</span>` : '';
 
           card.innerHTML = `
             <canvas class="portrait-5a-canvas" width="128" height="128"></canvas>
             ${bubbleHtml}
+            ${roleBadgeHtml}
             <span class="roster-name-5a">${teamTag}${escHtml(p.name)}</span>
             ${koHtml}
             ${statusHtml}
@@ -2928,27 +3010,42 @@ export class BoomHUD {
       if (this.el.royaleMyKo) {
         this.el.royaleMyKo.textContent = `Hạ: ${me ? me.kills || 0 : 0}`;
       }
+      let t0Royale = 0;
+      let t1Royale = 0;
+      if (snap.mode === 'team') {
+        for (const p of players) {
+          if (getPlayerState(p) === 'dead') continue;
+          if (p.team === 0) t0Royale++;
+          else if (p.team === 1) t1Royale++;
+        }
+      }
       if (this.el.royaleTeamScore) {
         if (snap.mode === 'team') {
-          let t0 = 0;
-          let t1 = 0;
-          for (const p of players) {
-            if (getPlayerState(p) === 'dead') continue;
-            if (p.team === 0) t0++;
-            else if (p.team === 1) t1++;
-          }
           this.el.royaleTeamScore.hidden = false;
-          this.el.royaleTeamScore.textContent = `ĐỎ ${t0} · XANH ${t1}`;
+          this.el.royaleTeamScore.textContent = `ĐỎ ${t0Royale} · XANH ${t1Royale}`;
         } else {
           this.el.royaleTeamScore.hidden = true;
         }
       }
 
-      // Narrow topbar pills for 20P Royale
+      // Narrow topbar pills for 20P Royale / 10v10 Team
       if (this.el.miniAlive) {
         this.el.miniAlive.hidden = false;
-        this.el.miniAlive.textContent = `👥 ${aliveCount}/${totalPlayers}`;
-        this.el.miniAlive.classList.toggle('final-circle', isFinalCircle);
+        if (snap.mode === 'team' && myTeam !== -1) {
+          this.el.miniAlive.textContent = isMyRed
+            ? `ĐỎ ${t0Royale}-${t1Royale}`
+            : `XANH ${t1Royale}-${t0Royale}`;
+          this.el.miniAlive.title = isMyRed
+            ? `Đội của bạn: ĐỘI ĐỎ (${t0Royale} sống vs ${t1Royale} Đội Xanh)`
+            : `Đội của bạn: ĐỘI XANH (${t1Royale} sống vs ${t0Royale} Đội Đỏ)`;
+          this.el.miniAlive.classList.remove('final-circle');
+          this.el.miniAlive.classList.toggle('my-team-red', isMyRed);
+          this.el.miniAlive.classList.toggle('my-team-blue', isMyBlue);
+        } else {
+          this.el.miniAlive.textContent = `👥 ${aliveCount}/${totalPlayers}`;
+          this.el.miniAlive.classList.remove('my-team-red', 'my-team-blue');
+          this.el.miniAlive.classList.toggle('final-circle', isFinalCircle);
+        }
       }
 
       // Own Option 5A Portrait Card (+ Crystal Bubble when trapped, XEM TRẬN [V] when KO!)

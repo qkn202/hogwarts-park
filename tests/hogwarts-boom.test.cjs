@@ -232,7 +232,7 @@ test('Online Boom Multiplayer HTTP + SSE integration (2 players: create, join, S
     assert.equal(h.game, 'hogwarts-boom-online');
     assert.equal(h.version, require('../package.json').version);
 
-    const c = await post('/api/boom/create', { name: 'HostHarry', charId: 'harry', mode: 'team', mapIndex: 0 });
+    const c = await post('/api/boom/create', { name: 'HostHarry', charId: 'harry', mode: 'team', mapIndex: 0, fillBots: true });
     assert.equal(c.status, 200);
     assert.equal(c.data.code.length, 6);
 
@@ -321,7 +321,7 @@ test('Online Boom Multiplayer HTTP + SSE integration (2 players: create, join, S
 
     // 2. Prototype-key charId ('toString', 'constructor') safely rejected/fallback, startMatch spawns human cleanly
     assert.equal(Object.getPrototypeOf(CHAR_BY_ID), null, 'CHAR_BY_ID uses null prototype');
-    const protoRoom = await post('/api/boom/create', { name: 'ProtoTester', charId: 'toString', mode: 'ffa' });
+    const protoRoom = await post('/api/boom/create', { name: 'ProtoTester', charId: 'toString', mode: 'ffa', fillBots: true });
     assert.equal(protoRoom.status, 200);
     const createdChar = protoRoom.data.snapshot.lobbyPlayers[0].charId;
     assert.ok(Object.hasOwn(CHAR_BY_ID, createdChar), `charId 'toString' fell back to valid character (${createdChar})`);
@@ -770,7 +770,7 @@ test('Online Server supports 20-player Royale rooms, Mega map 20P capacity & dyn
     assert.equal(mapsRes[4].maxPlayers, 20);
 
     // 1. Create a 20-player Royale room
-    const created = await post('/api/boom/create', { name: 'RoyaleHost', charId: 'harry', mode: 'royale', mapIndex: 4 });
+    const created = await post('/api/boom/create', { name: 'RoyaleHost', charId: 'harry', mode: 'royale', mapIndex: 4, fillBots: true });
     assert.equal(created.status, 200);
     assert.equal(created.data.mode, 'royale');
     assert.equal(created.data.maxPlayers, 20);
@@ -2912,7 +2912,8 @@ test('v17.0 AAA Server Hardening: Per-IP Room Cap (429), Active Orphan 30s Reap,
       balloonId: 'phoenix',
       trailId: 'galleon_shower',
       mode: 'ffa',
-      mapIndex: 0
+      mapIndex: 0,
+      fillBots: true
     });
     assert.equal(clamped.status, 200);
     const lp0 = clamped.data.snapshot.lobbyPlayers[0];
@@ -3281,7 +3282,7 @@ test('AAA v17.1 Red-Team Security & Economy Hardening (Anti-Minting, Token Fork,
     assert.equal(strictMint.status, 403, 'ALLOW_DEMO_TOPUP=0 rejects self-reported /api/store/claim-reward with 403');
 
     // 2b. Server-Authoritative Online Match Reward (/api/boom/claim-match-reward) STILL WORKS for genuine connected matches under ALLOW_DEMO_TOPUP=0!
-    const rewardRoomRes = await post('/api/boom/create', { name: 'AuthWinner', charId: 'harry', mode: 'ffa', mapIndex: 0, storeToken: strictSess.data.storeToken });
+    const rewardRoomRes = await post('/api/boom/create', { name: 'AuthWinner', charId: 'harry', mode: 'ffa', mapIndex: 0, fillBots: true, storeToken: strictSess.data.storeToken });
     assert.equal(rewardRoomRes.status, 200);
     const rewardRoom = boomRooms.get(rewardRoomRes.data.code);
     const stMatch = await post('/api/boom/start', { code: rewardRoomRes.data.code, id: rewardRoomRes.data.id, token: rewardRoomRes.data.token });
@@ -3557,7 +3558,7 @@ test('AAA v17.2 Red-Team Exploit Regressions (TEST_A..F: Empty-CharId Select, Ev
     // TEST_C: Single-SID multi-seat reward harvest BLOCKED (409) & True Royale elimRank awards 70G (NOT fake rank=2 180G!)
     process.env.ALLOW_DEMO_TOPUP = '0';
     const harvestSess = await post('/api/store/session', {});
-    const rmC = await post('/api/boom/create', { name: 'Seat1', charId: 'harry', mode: 'royale', mapIndex: 4 });
+    const rmC = await post('/api/boom/create', { name: 'Seat1', charId: 'harry', mode: 'royale', mapIndex: 4, fillBots: true });
     const g2 = await post('/api/boom/join', { code: rmC.data.code, name: 'Seat2', charId: 'ron' });
     const g3 = await post('/api/boom/join', { code: rmC.data.code, name: 'Seat3', charId: 'hermione' });
     const g4 = await post('/api/boom/join', { code: rmC.data.code, name: 'Seat4', charId: 'dobby' });
@@ -3775,10 +3776,11 @@ test('AAA v17.3 Red-Team Probe Regressions (Atomic _storeSid, Rematch 0s Reset, 
     const rmR = await post('/api/boom/create', { name: 'Botless1', charId: 'harry', mode: 'royale', mapIndex: 4, fillBots: false, storeToken: rSess.data.storeToken });
     const gR = await post('/api/boom/join', { code: rmR.data.code, name: 'Botless2', charId: 'ron' });
     const roomR = boomRooms.get(rmR.data.code);
-    assert.equal(roomR.fillBots, true, 'SYS-001: Server forces fillBots=true on online rooms, ignoring untrusted fillBots:false');
+    assert.equal(roomR.fillBots, false, 'Online rooms keep fillBots=false unless Host explicitly enables bots');
     for (const lp of roomR.lobbyPlayers) lp.everConnected = true;
     await post('/api/boom/start', { code: rmR.data.code, id: rmR.data.id, token: rmR.data.token });
-    // Verify even if forced botless with 2 seats, Royale downgrades to FFA (180G, NOT 320G!)
+    assert.equal(roomR.players.length, 2, '2-player botless Royale spawns exactly 2 humans and 0 bots');
+    // Verify botless 2-seat Royale STILL downgrades to FFA (180G, NOT 320G!)
     roomR.players = roomR.players.filter((p) => !p.isBot);
     roomR.status = 'playing';
     roomR.matchTime = 15;
@@ -3816,7 +3818,7 @@ test('AAA v17.3 Red-Team Probe Regressions (Atomic _storeSid, Rematch 0s Reset, 
     assert.ok(reapedOrphan >= 1 && !boomRooms.has(rmO.data.code), 'PROBE_D: 0-socket orphan room reaped despite rejected 409 HTTP input');
 
     // 4. PROBE_E_EMOTE_UNRATELIMITED_AND_KEEPALIVE: Emote rejected in lobby/finished (409, no lastActivityAt refresh) & rate-limited (429)!
-    const rmEm = await post('/api/boom/create', { name: 'EmoteSpam', charId: 'harry', mode: 'ffa', mapIndex: 0 });
+    const rmEm = await post('/api/boom/create', { name: 'EmoteSpam', charId: 'harry', mode: 'ffa', mapIndex: 0, fillBots: true });
     const roomEm = boomRooms.get(rmEm.data.code);
     const oldAct = Date.now() - 700000;
     roomEm.lastActivityAt = oldAct;
@@ -3940,8 +3942,9 @@ test('AAA v17.4 Red-Team Regressions (SYS-001 10-Seat Puppet & Rematch Ghost Evi
     assert.equal(claimPuppet.data.reason, 'no_genuine_competition');
 
     // Rematch straight from 'finished' MUST evict ALL 9 never-connected HTTP ghost guests immediately!
+    // (And with fillBots=false & only 1 live human remaining, server also blocks 1P botless PvP start with 409!)
     const rematchRes = await post('/api/boom/start', { code: rm1.data.code, id: rm1.data.id, token: rm1.data.token });
-    assert.equal(rematchRes.status, 200);
+    assert.equal(rematchRes.status, 409, 'After ghost eviction leaves 1 live human with fillBots=false, PvP start is blocked with 409');
     assert.equal(room1.lobbyPlayers.filter((p) => !p.isBot).length, 1, 'SYS-001: Rematch from finished immediately evicted all 9 never-connected HTTP ghost guests');
 
     // SYS-P2-005: /api/boom/lobby clears residual bombs/splashes/items/boss/matchTime/tickCount!
@@ -4032,7 +4035,7 @@ test('AAA v17.4 Red-Team Regressions (SYS-001 10-Seat Puppet & Rematch Ghost Evi
     assert.equal(validBonus.status, 200, 'SYS-P2-001: Same bonus key succeeds with 200 after 3 quests completed (not burned by prior 429!)');
 
     // 4. SYS-003, SYS-P2-002 & SYS-P2-004: Real HTTP 404 online rollback, back-to-back associative rollback & cosmetic preservation!
-    const rm404 = await post('/api/boom/create', { name: 'Real404', charId: 'harry', mode: 'ffa', mapIndex: 0 });
+    const rm404 = await post('/api/boom/create', { name: 'Real404', charId: 'harry', mode: 'ffa', mapIndex: 0, fillBots: true });
     await post('/api/boom/start', { code: rm404.data.code, id: rm404.data.id, token: rm404.data.token });
     const r404 = boomRooms.get(rm404.data.code);
     r404.status = 'finished';
@@ -4113,7 +4116,7 @@ test('AAA v17.4 Final Red-Team Regressions (SYS-004 Team Ally-Bot Puppet Farm, S
     // 1. SYS-004: 2v2 Team Ally-Bot / Same-IP Puppet-Enemy Victory Farm REJECTED with 403 under ALLOW_DEMO_TOPUP=0!
     process.env.ALLOW_DEMO_TOPUP = '0';
     const benSess = await post('/api/store/session', {});
-    const tHost = await post('/api/boom/create', { name: 'Puppet0', charId: 'harry', mode: 'team', mapIndex: 0 });
+    const tHost = await post('/api/boom/create', { name: 'Puppet0', charId: 'harry', mode: 'team', mapIndex: 0, fillBots: true });
     const tPup1 = await post('/api/boom/join', { code: tHost.data.code, name: 'Puppet1', charId: 'ron' });
     const tBen = await post('/api/boom/join', { code: tHost.data.code, name: 'Beneficiary', charId: 'dobby', storeToken: benSess.data.storeToken });
     await post('/api/boom/select', { code: tHost.data.code, id: tHost.data.id, token: tHost.data.token, team: 0 });
@@ -4345,7 +4348,7 @@ test('AAA v17.4 Economy Hardening Regressions (SYS-005 Self/Friendly Rescue Farm
     // 3. SYS-P2-015: Asymmetric 10v10 Team (1 beneficiary + 9 ally bots vs 9 same-IP puppets + 1 enemy bot) rejected with HTTP 403!
     process.env.ALLOW_DEMO_TOPUP = '0';
     const asymSess = await post('/api/store/session', {});
-    const aHost = await post('/api/boom/create', { name: 'AsymBen', charId: 'harry', mode: 'team', mapIndex: 4, storeToken: asymSess.data.storeToken });
+    const aHost = await post('/api/boom/create', { name: 'AsymBen', charId: 'harry', mode: 'team', mapIndex: 4, fillBots: true, storeToken: asymSess.data.storeToken });
     await post('/api/boom/select', { code: aHost.data.code, id: aHost.data.id, token: aHost.data.token, team: 1, storeToken: asymSess.data.storeToken });
     const aPuppets = [];
     for (let i = 0; i < 9; i++) {
@@ -4539,9 +4542,17 @@ test('Firebase Cross-Network Multiplayer Transport (RTDB Host-Authoritative Engi
     const created = await hostClient.createRoom({ name: 'HarryHost', charId: 'harry', mode: 'ffa', mapIndex: 0 });
     assert.match(created.code, /^[A-Z0-9]{6}$/, 'Created valid 6-char Firebase room code');
 
+    assert.equal(created.fillBots, false, 'Firebase Online room defaults to fillBots=false (no auto-bot fill)');
+    await assert.rejects(
+      () => hostClient.startMatch(),
+      /tối thiểu 2 người chơi/i,
+      'Solo Firebase Host cannot start botless PvP without enabling bots'
+    );
+
     const openRooms = await guestClient.listRooms();
     assert.equal(openRooms.length, 1, 'Guest sees Host room in Public Room Browser');
     assert.equal(openRooms[0].code, created.code);
+    assert.equal(openRooms[0].humanCount, 1, 'Public Room Browser reports humanCount');
 
     const joined = await guestClient.joinRoom({ code: created.code, name: 'RonGuest', charId: 'ron' });
     assert.equal(joined.code, created.code);
@@ -4558,18 +4569,27 @@ test('Firebase Cross-Network Multiplayer Transport (RTDB Host-Authoritative Engi
 
     await hostClient.startMatch();
     assert.ok(hostClient.hostRoom.status === 'countdown' || hostClient.hostRoom.status === 'playing');
+    assert.equal(hostClient.hostRoom.players.length, 2, '2-player Firebase room with fillBots=false spawns ONLY 2 humans (0 bots)');
+    assert.equal(hostClient.hostRoom.players.filter((p) => p.isBot).length, 0, 'Zero bots auto-filled in Firebase Online room');
 
     guestClient.sendInput({ right: true, bomb: true });
     await guestClient.sendEmote('gg');
     await new Promise((r) => setTimeout(r, 90));
 
     const latestGuestSnap = guestSnaps[guestSnaps.length - 1];
-    assert.ok(latestGuestSnap && Array.isArray(latestGuestSnap.players) && latestGuestSnap.players.length >= 4, 'Guest received live 60Hz-simulated match snapshots from Host');
+    assert.ok(latestGuestSnap && Array.isArray(latestGuestSnap.players) && latestGuestSnap.players.length === 2, 'Guest received live 60Hz-simulated 2-player (0-bot) match snapshots from Host');
     const guestInMatch = hostClient.hostRoom.players.find((p) => p.id === joined.id);
     assert.equal(guestInMatch.emoteId, 'gg', 'Guest quick emote synced to Host engine');
 
     await hostClient.backToLobby();
     assert.equal(hostClient.hostRoom.status, 'lobby');
+    // Host explicitly enables fillBots -> now starting fills remaining 2 seats with AI bots!
+    await hostClient.updateSettings({ fillBots: true });
+    assert.equal(hostClient.hostRoom.fillBots, true, 'Host enabled fillBots on Firebase room');
+    await hostClient.startMatch();
+    assert.equal(hostClient.hostRoom.players.length, 4, 'When Host explicitly enables fillBots, Firebase room fills to 4 players');
+    assert.equal(hostClient.hostRoom.players.filter((p) => p.isBot).length, 2, '2 AI bots added only after Host opted in');
+    await hostClient.backToLobby();
     // Host closes room while guest is still connected -> guest MUST receive { status: 'closed' } cleanly!
     await hostClient.leaveRoom();
     assert.equal((await guestClient.listRooms()).length, 0, 'Room removed cleanly from public browser on host leave');
@@ -4579,4 +4599,210 @@ test('Firebase Cross-Network Multiplayer Transport (RTDB Host-Authoritative Engi
     await guestClient.leaveRoom();
     await hostClient.leaveRoom();
   }
+});
+
+test('Online Host-Controlled Bot Fill: No Auto-Fill by Default, Host-Only Toggle, Pure Human PvP & Solo Boss Raid', async () => {
+  const { server, boomRooms, resetServerRateLimits } = require('../server.cjs');
+  resetServerRateLimits();
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  const post = async (pathname, payload = {}) => {
+    const res = await fetch(base + pathname, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+
+  try {
+    // 1. Online room defaults to fillBots=false (no auto-bots!)
+    const ffa = await post('/api/boom/create', { name: 'NoBotHost', charId: 'harry', mode: 'ffa', mapIndex: 0 });
+    assert.equal(ffa.status, 200);
+    assert.equal(ffa.data.fillBots, false, '/api/boom/create defaults to fillBots=false');
+    assert.equal(ffa.data.snapshot.fillBots, false, 'Initial snapshot exposes fillBots=false');
+
+    // 2. Solo Host cannot start PvP without bots (blocked with 409, never secretly fills bots!)
+    const soloDeny = await post('/api/boom/start', { code: ffa.data.code, id: ffa.data.id, token: ffa.data.token });
+    assert.equal(soloDeny.status, 409, 'Solo FFA start blocked with 409 when fillBots=false');
+    assert.equal(boomRooms.get(ffa.data.code).status, 'lobby', 'Room stays in lobby after 409');
+
+    // 3. Guest joins -> Guest CANNOT enable fillBots (403), and starting runs pure 1v1 (2 humans, 0 bots)!
+    const g1 = await post('/api/boom/join', { code: ffa.data.code, name: 'PureHuman2', charId: 'hermione' });
+    assert.equal(g1.status, 200);
+    assert.equal(g1.data.fillBots, false);
+
+    const guestToggle = await post('/api/boom/settings', {
+      code: ffa.data.code, id: g1.data.id, token: g1.data.token, fillBots: true
+    });
+    assert.equal(guestToggle.status, 403, 'Non-host guest rejected with 403 when trying to enable bots');
+
+    const pure1v1 = await post('/api/boom/start', { code: ffa.data.code, id: ffa.data.id, token: ffa.data.token });
+    assert.equal(pure1v1.status, 200, '2 humans start botless FFA cleanly');
+    assert.equal(pure1v1.data.snapshot.players.length, 2, 'Pure human 1v1 spawns exactly 2 players');
+    assert.equal(pure1v1.data.snapshot.players.filter((p) => p.isBot).length, 0, 'Zero bots spawned when Host did not fill bots');
+
+    // 4. Back to lobby -> Host explicitly enables fillBots -> fills remaining 2 slots with bots!
+    await post('/api/boom/lobby', { code: ffa.data.code, id: ffa.data.id, token: ffa.data.token });
+    const hostEnable = await post('/api/boom/settings', {
+      code: ffa.data.code, id: ffa.data.id, token: ffa.data.token, fillBots: true
+    });
+    assert.equal(hostEnable.status, 200);
+    assert.equal(hostEnable.data.fillBots, true, 'Host enabled fillBots via /api/boom/settings');
+
+    const filledMatch = await post('/api/boom/start', { code: ffa.data.code, id: ffa.data.id, token: ffa.data.token });
+    assert.equal(filledMatch.status, 200);
+    assert.equal(filledMatch.data.snapshot.players.length, 4, 'After Host enables fillBots, FFA fills to 4 players');
+    assert.equal(filledMatch.data.snapshot.players.filter((p) => p.isBot).length, 2, '2 AI bots added alongside 2 humans');
+
+    // Host can also turn fillBots back OFF in lobby!
+    await post('/api/boom/lobby', { code: ffa.data.code, id: ffa.data.id, token: ffa.data.token });
+    const hostDisable = await post('/api/boom/settings', {
+      code: ffa.data.code, id: ffa.data.id, token: ffa.data.token, fillBots: false
+    });
+    assert.equal(hostDisable.status, 200);
+    assert.equal(hostDisable.data.fillBots, false, 'Host can turn fillBots back OFF');
+    await post('/api/boom/leave', { code: ffa.data.code, id: g1.data.id, token: g1.data.token });
+    await post('/api/boom/leave', { code: ffa.data.code, id: ffa.data.id, token: ffa.data.token });
+
+    // 5. Boss Raid with 1 human & fillBots=false starts solo against Boss with 0 bots!
+    const bossSolo = await post('/api/boom/create', { name: 'SoloSlayer', charId: 'harry', mode: 'boss', mapIndex: 3 });
+    assert.equal(bossSolo.status, 200);
+    assert.equal(bossSolo.data.fillBots, false);
+    const bossStart = await post('/api/boom/start', { code: bossSolo.data.code, id: bossSolo.data.id, token: bossSolo.data.token });
+    assert.equal(bossStart.status, 200, 'Solo Host can start Boss Raid without bots');
+    assert.equal(bossStart.data.snapshot.players.length, 1, 'Solo Boss Raid spawns 1 human and 0 bots');
+    assert.equal(bossStart.data.snapshot.players.filter((p) => p.isBot).length, 0);
+    assert.ok(bossStart.data.snapshot.boss && bossStart.data.snapshot.boss.alive, 'Boss spawned cleanly');
+    await post('/api/boom/leave', { code: bossSolo.data.code, id: bossSolo.data.id, token: bossSolo.data.token });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Gzip/Brotli Compression, ETag 304 Caching & WebP Asset Optimization Integrity (v17.6)', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const http = require('node:http');
+  const zlib = require('node:zlib');
+  const { server, resetServerRateLimits } = require('../server.cjs');
+  resetServerRateLimits();
+
+  // 1. Every sprite in manifest.json uses .webp and has valid RIFF/WEBP header on disk
+  const manifestPath = path.join(__dirname, '..', 'boom', 'assets', 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const entries = Object.entries(manifest.sprites || {});
+  assert.ok(entries.length >= 349, `Expected >= 349 manifest sprites, got ${entries.length}`);
+  for (const [key, info] of entries) {
+    assert.ok(info.path.endsWith('.webp'), `Sprite ${key} uses optimized WebP (${info.path})`);
+    const fp = path.join(__dirname, '..', 'boom', info.path.replace(/^\//, ''));
+    assert.ok(fs.existsSync(fp), `WebP sprite exists on disk: ${info.path}`);
+    const hdr = fs.readFileSync(fp).subarray(0, 12);
+    assert.equal(hdr.subarray(0, 4).toString('ascii'), 'RIFF', `${key} valid RIFF header`);
+    assert.equal(hdr.subarray(8, 12).toString('ascii'), 'WEBP', `${key} valid WEBP header`);
+  }
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const rawGet = (reqPath, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: reqPath, method: 'GET', headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+  try {
+    // 2. Gzip static CSS & JS compression (>65% savings) + exact lossless decompression + ETag 304!
+    const rawCss = fs.readFileSync(path.join(__dirname, '..', 'boom', 'style.css'));
+    const gzCss = await rawGet('/style.css', { 'Accept-Encoding': 'gzip' });
+    assert.equal(gzCss.status, 200);
+    assert.equal(gzCss.headers['content-encoding'], 'gzip', 'style.css served with Content-Encoding: gzip');
+    assert.match(String(gzCss.headers.vary || ''), /Accept-Encoding/i, 'Vary includes Accept-Encoding');
+    assert.ok(gzCss.body.length < rawCss.length * 0.35, `Gzip CSS compressed ${rawCss.length} -> ${gzCss.body.length} bytes`);
+    assert.deepEqual(zlib.gunzipSync(gzCss.body), rawCss, 'Decompressed Gzip style.css matches disk byte-for-byte');
+    assert.ok(gzCss.headers.etag, 'Static response includes ETag');
+
+    const notMod = await rawGet('/style.css', { 'Accept-Encoding': 'gzip', 'If-None-Match': gzCss.headers.etag });
+    assert.equal(notMod.status, 304, 'Matching If-None-Match returns 304 Not Modified');
+    assert.equal(notMod.body.length, 0, '304 Not Modified sends 0 body bytes');
+
+    // 3. Brotli compression when browser advertises br
+    const brJs = await rawGet('/src/boom-renderer.js', { 'Accept-Encoding': 'gzip, deflate, br' });
+    assert.equal(brJs.status, 200);
+    assert.equal(brJs.headers['content-encoding'], 'br', 'boom-renderer.js prefers Brotli when client supports br');
+    const rawRenderer = fs.readFileSync(path.join(__dirname, '..', 'boom', 'src', 'boom-renderer.js'));
+    assert.ok(brJs.body.length < rawRenderer.length * 0.30, `Brotli JS compressed ${rawRenderer.length} -> ${brJs.body.length} bytes`);
+    assert.deepEqual(zlib.brotliDecompressSync(brJs.body), rawRenderer, 'Decompressed Brotli JS matches disk byte-for-byte');
+
+    // 4. JSON API gzip compression (/api/boom/maps)
+    const gzApi = await rawGet('/api/boom/maps', { 'Accept-Encoding': 'gzip' });
+    assert.equal(gzApi.status, 200);
+    assert.equal(gzApi.headers['content-encoding'], 'gzip', '/api/boom/maps JSON API uses gzip');
+    const parsedMaps = JSON.parse(zlib.gunzipSync(gzApi.body).toString('utf8'));
+    assert.equal(parsedMaps.length, 8, 'Decompressed /api/boom/maps returns all 8 arenas');
+
+    // 5. Binary WebP & PNG assets are NEVER double-compressed
+    const webpRes = await rawGet('/assets/chars/harry_front.webp', { 'Accept-Encoding': 'gzip, br' });
+    assert.equal(webpRes.status, 200);
+    assert.equal(webpRes.headers['content-type'], 'image/webp');
+    assert.equal(webpRes.headers['content-encoding'], undefined, 'Binary WebP is NOT double-compressed');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Online Compact Delta Snapshot Codec: Lossless Grid Delta, Compact Players & >65% Wire Savings (v17.6)', () => {
+  const r20 = Engine.createBoomRoom({ code: 'DELTA2', online: true, mode: 'royale', mapIndex: 4, fillBots: true, seed: 2026 });
+  Engine.addLobbyPlayer(r20, { id: 'host1', name: 'Harry', charId: 'harry', balloonId: 'phoenix', trailId: 'galleon_shower' });
+  Engine.startMatch(r20, { mode: 'royale', mapIndex: 4 });
+  r20.status = 'playing';
+
+  // 1. Initial full snapshot populates client hydration cache
+  const fullSnap1 = Engine.getSnapshot(r20, false, { omitEvents: true });
+  const fullBytes = JSON.stringify(fullSnap1).length;
+  const cache = { grid: null, lobbyPlayers: [], mapId: '', mapName: '' };
+  const h1 = Engine.hydrateCompactSnapshot(fullSnap1, cache);
+  assert.equal(h1.grid.length, 31 * 25);
+  assert.equal(cache.lobbyPlayers.length, 20);
+
+  // 2. Unchanged grid tick -> omits grid completely & shrinks payload by >65%!
+  const prevGrid = new Uint8Array(r20.grid);
+  // Simulate 10 eliminated players mid-game
+  for (let i = 10; i < 20; i++) {
+    r20.players[i].status = 'dead';
+    r20.players[i].elimRank = i + 1;
+  }
+  const fullSnap2 = Engine.getSnapshot(r20, false, { omitEvents: true });
+  const packed2 = Engine.packCompactPlayingSnapshot(fullSnap2, prevGrid);
+  const packedBytes = JSON.stringify(packed2).length;
+  assert.equal(packed2._c, 1);
+  assert.equal(packed2.grid, undefined, 'Unchanged grid omitted from compact snapshot');
+  assert.equal(packed2.gridDelta, undefined, 'No gridDelta when 0 tiles changed');
+  assert.equal(packed2.lobbyPlayers, undefined, 'lobbyPlayers omitted mid-match');
+  assert.ok(packedBytes < fullBytes * 0.35, `20P compact snapshot shrunk ${fullBytes} -> ${packedBytes} bytes (>65% reduction!)`);
+
+  // Hydrated snapshot restores full grid, lobbyPlayers, and exact player fields losslessly!
+  const hydrated2 = Engine.hydrateCompactSnapshot(packed2, cache);
+  assert.deepEqual(hydrated2.grid, fullSnap2.grid, 'Hydrated grid matches full snapshot exactly');
+  assert.equal(hydrated2.lobbyPlayers.length, 20, 'Hydrated lobbyPlayers preserved from cache');
+  const hHost = hydrated2.players.find((p) => p.id === 'host1');
+  assert.equal(hHost.balloonId, 'phoenix', 'Custom balloon skin preserved');
+  assert.equal(hHost.trailId, 'galleon_shower', 'Custom footstep trail preserved');
+  assert.equal(hydrated2.players[15].status, 'dead');
+  assert.equal(hydrated2.players[15].elimRank, 16);
+
+  // 3. Tile break emits tiny flat gridDelta [idx, val, ...] and hydrates cleanly!
+  const changedIndices = [35, 36, 97];
+  for (const idx of changedIndices) r20.grid[idx] = TILE.EMPTY;
+  const fullSnap3 = Engine.getSnapshot(r20, false, { omitEvents: true });
+  const packed3 = Engine.packCompactPlayingSnapshot(fullSnap3, prevGrid);
+  assert.equal(packed3.grid, undefined, 'Partial change uses gridDelta, not full grid');
+  assert.ok(Array.isArray(packed3.gridDelta) && packed3.gridDelta.length <= changedIndices.length * 2, 'gridDelta only encodes changed tiles');
+  const hydrated3 = Engine.hydrateCompactSnapshot(packed3, cache);
+  assert.deepEqual(hydrated3.grid, fullSnap3.grid, 'Hydrated gridDelta matches authoritative grid 100%');
 });

@@ -254,6 +254,8 @@ export class FirebaseBoomNetClient {
     this._guestDc = null;
     this._guestPc = null;
     this._closing = false;
+    this._guestSnapCache = { grid: null, lobbyPlayers: [], mapId: '', mapName: '' };
+    this._lastP2pGrid = null;
   }
 
   getStatus() {
@@ -315,12 +317,16 @@ export class FirebaseBoomNetClient {
       if (now - (Number(meta.updatedAt) || 0) > ROOM_STALE_MS) continue;
       const pCount = Number(meta.playerCount) || 0;
       if (pCount <= 0) continue;
+      const safeMapIdx = Number.isInteger(meta.mapIndex) ? Math.max(0, Math.min(MAPS.length - 1, meta.mapIndex)) : 0;
       list.push({
         code: meta.code || code,
         hostName: meta.hostName || 'Phù Thủy',
         mode: VALID_MODES.has(meta.mode) ? meta.mode : 'ffa',
-        mapIndex: Number.isInteger(meta.mapIndex) ? meta.mapIndex : 0,
-        bossId: meta.bossId || getDefaultBossForMap(meta.mapIndex || 0),
+        mapIndex: safeMapIdx,
+        mapName: MAPS[safeMapIdx]?.name || '',
+        bossId: meta.bossId || getDefaultBossForMap(safeMapIdx),
+        fillBots: Boolean(meta.fillBots),
+        humanCount: pCount,
         players: pCount,
         maxPlayers: Number(meta.maxPlayers) || 4,
         status: meta.status
@@ -330,7 +336,7 @@ export class FirebaseBoomNetClient {
     return list;
   }
 
-  async createRoom({ name, charId, mode, mapIndex, bossId, fillBots = true, balloonId, trailId }) {
+  async createRoom({ name, charId, mode, mapIndex, bossId, fillBots = false, balloonId, trailId }) {
     const db = await this._ensureAdapter();
     await this.leaveRoom();
     this._closing = false;
@@ -359,7 +365,7 @@ export class FirebaseBoomNetClient {
       mode: safeMode,
       mapIndex: safeMapIndex,
       bossId: safeBossId,
-      fillBots: fillBots !== false
+      fillBots: fillBots === true
     });
     const lpHost = BoomEngine.addLobbyPlayer(room, {
       id,
@@ -412,6 +418,7 @@ export class FirebaseBoomNetClient {
       mode: room.mode,
       mapIndex: room.mapIndex,
       bossId: room.bossId,
+      fillBots: Boolean(room.fillBots),
       maxPlayers: BoomEngine.getRoomMaxPlayers(room),
       snapshot: initialSnap
     };
@@ -475,6 +482,7 @@ export class FirebaseBoomNetClient {
       mode: meta.mode,
       mapIndex: meta.mapIndex,
       bossId: meta.bossId,
+      fillBots: Boolean(meta.fillBots),
       maxPlayers,
       lobbyPlayers: [...Object.values(existingPlayers), guestRec]
     };
@@ -491,6 +499,7 @@ export class FirebaseBoomNetClient {
       mode: meta.mode,
       mapIndex: meta.mapIndex,
       bossId: meta.bossId,
+      fillBots: Boolean(meta.fillBots),
       maxPlayers,
       snapshot: snap
     };
@@ -506,6 +515,7 @@ export class FirebaseBoomNetClient {
       mode: room.mode,
       mapIndex: room.mapIndex,
       bossId: room.bossId || getDefaultBossForMap(room.mapIndex),
+      fillBots: Boolean(room.fillBots),
       status: room.status,
       playerCount: humans.length,
       maxPlayers: BoomEngine.getRoomMaxPlayers(room),
@@ -543,16 +553,28 @@ export class FirebaseBoomNetClient {
       this.onSnapshot(snap);
     }
 
-    // Push over any open WebRTC DataChannels first (ultra-low latency ~20ms)
+    // Push compact delta over any open WebRTC DataChannels first (ultra-low latency ~20ms & tiny payload)
     let allGuestsHaveOpenDc = this._peers.size > 0;
     if (this._peers.size > 0) {
-      const wire = JSON.stringify({ type: 'snapshot', snapshot: snap });
+      const p2pSnap = (snap.status === 'playing' || snap.status === 'countdown') && this._lastP2pGrid && !updateMeta
+        ? BoomEngine.packCompactPlayingSnapshot(snap, this._lastP2pGrid)
+        : snap;
+      const wire = JSON.stringify({ type: 'snapshot', snapshot: p2pSnap });
       for (const peer of this._peers.values()) {
         if (peer.dc && peer.dc.readyState === 'open') {
           try { peer.dc.send(wire); } catch (_) { allGuestsHaveOpenDc = false; }
         } else {
           allGuestsHaveOpenDc = false;
         }
+      }
+      if (room.grid && (snap.status === 'playing' || snap.status === 'countdown')) {
+        if (!this._lastP2pGrid || this._lastP2pGrid.length !== room.grid.length) {
+          this._lastP2pGrid = new Uint8Array(room.grid);
+        } else {
+          this._lastP2pGrid.set(room.grid);
+        }
+      } else {
+        this._lastP2pGrid = null;
       }
     }
 
@@ -774,10 +796,11 @@ export class FirebaseBoomNetClient {
     this._pingTimer = setInterval(sendPing, PING_INTERVAL_MS);
   }
 
-  _deliverGuestSnapshot(snap) {
-    const seq = Number(snap?._seq) || 0;
-    if (seq > 0 && seq < this._lastSnapSeqSeen && snap.status !== 'closed') return;
+  _deliverGuestSnapshot(rawSnap) {
+    const seq = Number(rawSnap?._seq) || 0;
+    if (seq > 0 && seq < this._lastSnapSeqSeen && rawSnap.status !== 'closed') return;
     if (seq > 0) this._lastSnapSeqSeen = seq;
+    const snap = BoomEngine.hydrateCompactSnapshot(rawSnap, this._guestSnapCache);
     if (typeof this.onSnapshot === 'function') {
       this.onSnapshot(snap);
     }
@@ -921,6 +944,9 @@ export class FirebaseBoomNetClient {
     }
     room.mode = nextMode;
     room.mapIndex = nextMap;
+    if (typeof settings.fillBots === 'boolean') {
+      room.fillBots = settings.fillBots;
+    }
     if (typeof settings.bossId === 'string' && Object.hasOwn(BOSS_BY_ID, settings.bossId)) {
       room.bossId = settings.bossId;
     } else if (nextMap !== prevMap) {
@@ -928,7 +954,7 @@ export class FirebaseBoomNetClient {
     }
     BoomEngine.syncRoomLayout(room);
     this._publishHostSnapshot(db, room, { omitEvents: true, updateMeta: true });
-    return { ok: true, maxPlayers: nextMax, bossId: room.bossId };
+    return { ok: true, maxPlayers: nextMax, bossId: room.bossId, fillBots: Boolean(room.fillBots) };
   }
 
   async startMatch() {
@@ -941,6 +967,9 @@ export class FirebaseBoomNetClient {
       throw new Error('Trận đấu đang diễn ra.');
     }
     room.lobbyPlayers = room.lobbyPlayers.filter((p) => !p.isBot);
+    if (room.mode !== 'boss' && !room.fillBots && room.lobbyPlayers.length < 2) {
+      throw new Error('Cần tối thiểu 2 người chơi để đấu đối kháng, hoặc Chủ phòng bấm "＋ Thêm Bot AI" trước khi bắt đầu.');
+    }
     BoomEngine.startMatch(room, { mode: room.mode, mapIndex: room.mapIndex, bossId: room.bossId });
     this._publishHostSnapshot(db, room, { omitEvents: true, updateMeta: true });
     this._startHostTickLoop(db);
@@ -1064,6 +1093,8 @@ export class FirebaseBoomNetClient {
     this.pingMs = null;
     this._lastInputSig = '';
     this._lastInputAt = 0;
+    this._lastP2pGrid = null;
+    this._guestSnapCache = { grid: null, lobbyPlayers: [], mapId: '', mapName: '' };
     this._emitStatus();
   }
 

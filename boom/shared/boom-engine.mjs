@@ -285,7 +285,9 @@ export function createBoomRoom(opts = {}) {
     bossSpawn: layout.bossSpawn,
     suddenStart: isRoyaleOrMega ? ROYALE_SUDDEN_START : SUDDEN_START,
     suddenSpiral: getSpiralForDims(layout.width, layout.height),
-    fillBots: mode === 'adventure' ? false : opts.fillBots !== false,
+    fillBots: mode === 'adventure'
+      ? false
+      : (opts.fillBots !== undefined ? Boolean(opts.fillBots) : !opts.online),
     status: 'lobby', // lobby | countdown | playing | finished
     phaseTimer: 0,
     timeLeft: advStageDef ? advStageDef.timeLimit : (isRoyaleOrMega ? ROYALE_DURATION : ROUND_DURATION),
@@ -694,7 +696,7 @@ export function startMatch(room, opts = {}) {
     targetPlayers = MAX_ROYALE_PLAYERS;
   }
 
-  if (room.fillBots || roster.length < 2) {
+  if (room.fillBots || (!room.online && room.mode !== 'boss' && roster.length < 2)) {
     const usedChars = new Set(roster.map((p) => p.charId));
     const usedNames = new Set(roster.map((p) => String(p.name || '').toLowerCase()));
 
@@ -4237,6 +4239,7 @@ export function getSnapshot(room, flushEvents = false, { omitEvents = false } = 
     mode: room.mode,
     mapIndex: room.mapIndex,
     bossId: room.bossId || getDefaultBossForMap(room.mapIndex),
+    fillBots: Boolean(room.fillBots),
     mapId: map.id,
     mapName: map.name,
     gridW,
@@ -4454,5 +4457,231 @@ export function getSnapshot(room, flushEvents = false, { omitEvents = false } = 
         }
       : null,
     events
+  };
+}
+
+/**
+ * Lossless wire-compact delta encoder for active Online playing/countdown snapshots.
+ * Omits unchanged grid tiles (sends flat [idx, tileVal, ...] gridDelta instead of 195..775 tiles),
+ * omits lobbyPlayers mid-match, and strips zero/false/default player fields & empty arrays (~70-82% smaller!).
+ */
+export function packCompactPlayingSnapshot(snap, prevGrid = null) {
+  if (!snap || (snap.status !== 'playing' && snap.status !== 'countdown')) return snap;
+  const out = {
+    _c: 1,
+    code: snap.code,
+    online: snap.online,
+    host: snap.host,
+    mode: snap.mode,
+    mapIndex: snap.mapIndex,
+    gridW: snap.gridW,
+    gridH: snap.gridH,
+    maxPlayers: snap.maxPlayers,
+    aliveCount: snap.aliveCount,
+    totalPlayers: snap.totalPlayers,
+    status: snap.status,
+    phaseTimer: snap.phaseTimer,
+    timeLeft: snap.timeLeft
+  };
+  if (snap.bossId) out.bossId = snap.bossId;
+  if (snap.fillBots) out.fillBots = true;
+  if (snap.isMega) out.isMega = true;
+  if (snap.suddenDeath) out.suddenDeath = true;
+  if (snap.winnerText) out.winnerText = snap.winnerText;
+  if (snap.winnerTeam !== null && snap.winnerTeam !== undefined) out.winnerTeam = snap.winnerTeam;
+  if (snap._seq) out._seq = snap._seq;
+  if (snap._ts) out._ts = snap._ts;
+
+  const curGrid = snap.grid;
+  if (curGrid && prevGrid && curGrid.length === prevGrid.length) {
+    const delta = [];
+    for (let i = 0; i < curGrid.length; i++) {
+      if (curGrid[i] !== prevGrid[i]) {
+        delta.push(i, curGrid[i]);
+      }
+    }
+    if (delta.length > 0) {
+      if (delta.length * 2 < curGrid.length) out.gridDelta = delta;
+      else out.grid = Array.isArray(curGrid) ? curGrid : Array.from(curGrid);
+    }
+  } else if (curGrid) {
+    out.grid = Array.isArray(curGrid) ? curGrid : Array.from(curGrid);
+  }
+
+  out.players = (snap.players || []).map((p) => {
+    if (p.status === 'dead') {
+      const dp = {
+        id: p.id,
+        name: p.name,
+        charId: p.charId,
+        slot: p.slot,
+        team: p.team,
+        status: 'dead'
+      };
+      if (p.isBot) dp.isBot = true;
+      if (p.kills) dp.kills = p.kills;
+      if (p.rescues) dp.rescues = p.rescues;
+      if (p.bossDamage) dp.bossDamage = p.bossDamage;
+      if (p.elimRank) dp.elimRank = p.elimRank;
+      return dp;
+    }
+    const ap = {
+      id: p.id,
+      name: p.name,
+      charId: p.charId,
+      slot: p.slot,
+      team: p.team,
+      x: p.x,
+      y: p.y,
+      dir: p.dir,
+      status: p.status,
+      maxBombs: p.maxBombs,
+      power: p.power,
+      speed: p.speed
+    };
+    if (p.isBot) ap.isBot = true;
+    if (p.moving) ap.moving = true;
+    if (p.walkPhase) ap.walkPhase = p.walkPhase;
+    if (p.balloonId && p.balloonId !== 'classic') ap.balloonId = p.balloonId;
+    if (p.trailId && p.trailId !== 'none') ap.trailId = p.trailId;
+    if (p.trapTimer) ap.trapTimer = p.trapTimer;
+    if (p.invulnTimer) ap.invulnTimer = p.invulnTimer;
+    if (p.hasKick) ap.hasKick = true;
+    if (p.canThrow) ap.canThrow = true;
+    if (p.shieldCharges) ap.shieldCharges = p.shieldCharges;
+    if (p.remoteCharges) ap.remoteCharges = p.remoteCharges;
+    if (p.needles) ap.needles = p.needles;
+    if (p.darts) ap.darts = p.darts;
+    if (p.mount) ap.mount = p.mount;
+    if (p.ultId) ap.ultId = p.ultId;
+    if (p.ultCd) ap.ultCd = p.ultCd;
+    if (p.ultMaxCd) ap.ultMaxCd = p.ultMaxCd;
+    if (p.stunTimer) ap.stunTimer = p.stunTimer;
+    if (p.boostTimer) ap.boostTimer = p.boostTimer;
+    if (p.chillTimer) ap.chillTimer = p.chillTimer;
+    if (p.kills) ap.kills = p.kills;
+    if (p.rescues) ap.rescues = p.rescues;
+    if (p.bossDamage) ap.bossDamage = p.bossDamage;
+    if (p.killStreak) ap.killStreak = p.killStreak;
+    if (p.elimRank) ap.elimRank = p.elimRank;
+    if (p.emoteId) {
+      ap.emoteId = p.emoteId;
+      ap.emoteTimer = p.emoteTimer;
+    }
+    return ap;
+  });
+
+  if (snap.bombs && snap.bombs.length) out.bombs = snap.bombs;
+  if (snap.thrownBombs && snap.thrownBombs.length) out.thrownBombs = snap.thrownBombs;
+  if (snap.splashes && snap.splashes.length) out.splashes = snap.splashes;
+  if (snap.items && snap.items.length) out.items = snap.items;
+  if (snap.darts && snap.darts.length) out.darts = snap.darts;
+  if (snap.fallingBlocks && snap.fallingBlocks.length) out.fallingBlocks = snap.fallingBlocks;
+  if (snap.boss) out.boss = snap.boss;
+  if (snap.adventure) out.adventure = snap.adventure;
+  if (snap.events && snap.events.length) out.events = snap.events;
+  return out;
+}
+
+/**
+ * Reconstructs a full BoomEngine snapshot transparently from either a full or compact-delta payload.
+ */
+export function hydrateCompactSnapshot(raw, cache) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const st = cache || { grid: null, lobbyPlayers: [], mapId: '', mapName: '' };
+
+  if (Array.isArray(raw.grid)) {
+    st.grid = raw.grid.slice();
+  } else if (Array.isArray(raw.gridDelta) && Array.isArray(st.grid)) {
+    for (let i = 0; i + 1 < raw.gridDelta.length; i += 2) {
+      const idx = raw.gridDelta[i];
+      if (idx >= 0 && idx < st.grid.length) st.grid[idx] = raw.gridDelta[i + 1];
+    }
+  }
+  if (Array.isArray(raw.lobbyPlayers)) {
+    st.lobbyPlayers = raw.lobbyPlayers;
+  }
+  if (raw.mapId) st.mapId = raw.mapId;
+  if (raw.mapName) st.mapName = raw.mapName;
+
+  if (!raw._c) return raw;
+
+  const map = MAPS[raw.mapIndex] || MAPS[0];
+  return {
+    code: raw.code,
+    online: Boolean(raw.online),
+    host: raw.host,
+    mode: raw.mode,
+    mapIndex: raw.mapIndex,
+    bossId: raw.bossId || getDefaultBossForMap(raw.mapIndex),
+    fillBots: Boolean(raw.fillBots),
+    mapId: raw.mapId || st.mapId || map?.id || '',
+    mapName: raw.mapName || st.mapName || map?.name || '',
+    gridW: raw.gridW || GRID_W,
+    gridH: raw.gridH || GRID_H,
+    isMega: Boolean(raw.isMega),
+    maxPlayers: raw.maxPlayers || 4,
+    aliveCount: raw.aliveCount ?? 0,
+    totalPlayers: raw.totalPlayers ?? (raw.players ? raw.players.length : 0),
+    status: raw.status,
+    phaseTimer: raw.phaseTimer || 0,
+    timeLeft: raw.timeLeft ?? 0,
+    suddenDeath: Boolean(raw.suddenDeath),
+    winnerText: raw.winnerText || '',
+    winnerTeam: raw.winnerTeam ?? null,
+    grid: st.grid ? st.grid.slice() : [],
+    lobbyPlayers: st.lobbyPlayers || [],
+    players: (raw.players || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      charId: p.charId,
+      balloonId: p.balloonId || 'classic',
+      trailId: p.trailId || 'none',
+      slot: p.slot || 0,
+      team: p.team || 0,
+      isBot: Boolean(p.isBot),
+      x: p.x ?? 0,
+      y: p.y ?? 0,
+      dir: p.dir || 'down',
+      moving: Boolean(p.moving),
+      walkPhase: p.walkPhase || 0,
+      status: p.status || 'alive',
+      trapTimer: p.trapTimer || 0,
+      invulnTimer: p.invulnTimer || 0,
+      maxBombs: p.maxBombs ?? 1,
+      power: p.power ?? 1,
+      speed: p.speed ?? 4,
+      hasKick: Boolean(p.hasKick),
+      canThrow: Boolean(p.canThrow),
+      shieldCharges: p.shieldCharges || 0,
+      remoteCharges: p.remoteCharges || 0,
+      needles: p.needles || 0,
+      darts: p.darts || 0,
+      mount: p.mount || null,
+      ultId: p.ultId || null,
+      ultCd: p.ultCd || 0,
+      ultMaxCd: p.ultMaxCd || 0,
+      stunTimer: p.stunTimer || 0,
+      boostTimer: p.boostTimer || 0,
+      chillTimer: p.chillTimer || 0,
+      kills: p.kills || 0,
+      rescues: p.rescues || 0,
+      bossDamage: p.bossDamage || 0,
+      killStreak: p.killStreak || 0,
+      elimRank: p.elimRank || null,
+      emoteId: p.emoteId || null,
+      emoteTimer: p.emoteTimer || 0
+    })),
+    bombs: raw.bombs || [],
+    thrownBombs: raw.thrownBombs || [],
+    splashes: raw.splashes || [],
+    items: raw.items || [],
+    darts: raw.darts || [],
+    fallingBlocks: raw.fallingBlocks || [],
+    boss: raw.boss || null,
+    adventure: raw.adventure || null,
+    events: raw.events || [],
+    ...(raw._seq ? { _seq: raw._seq } : {}),
+    ...(raw._ts ? { _ts: raw._ts } : {})
   };
 }

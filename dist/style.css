@@ -1130,6 +1130,20 @@ input[type="text"]:focus, .g-select:focus {
   gap: 0.5rem;
 }
 
+.lobby-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.lobby-bot-toggle.is-on {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fde68a;
+  color: #1c1917;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.35);
+}
+
 .lobby-code-wrap {
   display: flex;
   flex-wrap: wrap;
@@ -1399,6 +1413,20 @@ kbd {
   background: linear-gradient(180deg, #b91c1c 0%, #991b1b 100%);
   color: #ffffff;
   text-shadow: 0 1px 0 #7f1d1d;
+}
+
+.mini-alive.my-team-red {
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+  color: #ffffff;
+  border-color: #fecaca;
+  box-shadow: 0 1.5px 0 rgba(127, 29, 29, 0.55);
+}
+
+.mini-alive.my-team-blue {
+  background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%);
+  color: #ffffff;
+  border-color: #bae6fd;
+  box-shadow: 0 1.5px 0 rgba(12, 74, 110, 0.55);
 }
 
 /* Main Option 5A Two-Panel PC Arcade Shell (Arena Left + 216px Boom Column Right) */
@@ -1750,6 +1778,20 @@ kbd {
   margin-block-end: 2px;
 }
 
+.mode-pill.my-team-red {
+  background: linear-gradient(180deg, #f87171 0%, #dc2626 60%, #991b1b 100%);
+  color: #ffffff;
+  border-color: #fecaca;
+  box-shadow: 0 2px 0 #7f1d1d, inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.mode-pill.my-team-blue {
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 60%, #075985 100%);
+  color: #ffffff;
+  border-color: #bae6fd;
+  box-shadow: 0 2px 0 #0c4a6e, inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
 .clock-num {
   font-size: clamp(1.78rem, 3.4dvh, 2.24rem);
   font-weight: 900;
@@ -1863,6 +1905,45 @@ kbd {
 
 .roster-card-5a.me.team-blue {
   box-shadow: 0 0 0 1.5px #fef08a, 0 0 8px rgba(56, 189, 248, 0.55), inset 0 0 8px rgba(254, 240, 138, 0.22);
+}
+
+.roster-card-5a.ally {
+  box-shadow: 0 0 0 1.5px #34d399, 0 0 9px rgba(52, 211, 153, 0.48), inset 0 0 8px rgba(52, 211, 153, 0.22);
+}
+
+.roster-team-tag {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 4px;
+  z-index: 4;
+  font-size: 0.5rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  padding: 1.5px 4.5px;
+  border-radius: 999px;
+  pointer-events: none;
+  text-transform: uppercase;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.roster-team-tag.is-ally {
+  background: linear-gradient(180deg, #10b981 0%, #047857 100%);
+  color: #ecfdf5;
+  border: 1px solid #6ee7b7;
+}
+
+.roster-team-tag.is-me {
+  background: linear-gradient(180deg, #facc15 0%, #ca8a04 100%);
+  color: #422006;
+  border: 1px solid #fef08a;
+}
+
+.roster-team-tag.is-rescue {
+  background: linear-gradient(180deg, #f59e0b 0%, #dc2626 100%);
+  color: #ffffff;
+  border: 1px solid #fef08a;
+  animation: trapUrgentFlash 0.45s ease-in-out infinite alternate;
 }
 
 /* Trapped card cyan glow (Draco in Mock 5A!) */
@@ -3808,7 +3889,7 @@ kbd {
   .game-topbar { padding: 0 5px; gap: 3px; }
   .topbar-group { gap: 3px; }
   .mini-clock { font-size: 0.76rem; padding-inline: 0; }
-  .mini-alive { font-size: 0.6rem; padding: 1.5px 5px; }
+  .mini-alive { font-size: 0.56rem; padding: 1px 5px; }
   .mini-stats { font-size: 0.58rem; padding: 1px 4px; }
   .game-topbar .g-chip { font-size: 0.58rem; padding: 0.18rem 0.34rem; }
   .game-layout.is-royale-mode .mini-stats { display: none; }
@@ -4408,7 +4489,7 @@ dialog.adv-dialog::backdrop {
   background:
     radial-gradient(ellipse 92% 72% at 50% 42%, rgba(7, 16, 36, 0.42) 0%, rgba(5, 11, 26, 0.84) 100%),
     linear-gradient(180deg, rgba(6, 14, 34, 0.64) 0%, rgba(7, 16, 38, 0.38) 45%, rgba(5, 12, 28, 0.82) 100%),
-    url('./assets/ui/lobby_bg.webp?v=17.4') center / cover no-repeat,
+    url('./assets/ui/lobby_bg.webp?v=17.6') center / cover no-repeat,
     #071126;
 }
 
@@ -4501,8 +4582,8 @@ dialog.adv-dialog::backdrop {
     0 12px 30px rgba(2, 8, 22, 0.56),
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
     inset 0 -1px 0 rgba(245, 196, 81, 0.14);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .aaa-brand {
@@ -4674,8 +4755,8 @@ dialog.adv-dialog::backdrop {
     0 18px 42px rgba(2, 8, 24, 0.58),
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     inset 0 -1px 0 rgba(245, 196, 81, 0.12);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: var(--aaa-text);
 }
 
@@ -5815,6 +5896,18 @@ dialog.adv-dialog::backdrop {
   color: #94a3b8;
 }
 
+.aaa-lobby .roster-item.bot-slot.empty-slot {
+  background: rgba(7, 15, 32, 0.38);
+  border-color: rgba(148, 184, 232, 0.2);
+  color: #64748b;
+}
+
+.aaa-lobby .roster-item.bot-slot.is-filled {
+  background: rgba(180, 83, 9, 0.22);
+  border: 1px dashed rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
 /* Compact Map Deck in Online Mode so BOTH Map Strip + Online Section stay 0px scroll! */
 .aaa-lobby .menu-shell.online-mode .aaa-hero-vault {
   padding: 0.62rem;
@@ -5908,8 +6001,8 @@ dialog.adv-dialog::backdrop {
   box-shadow:
     0 12px 30px rgba(2, 8, 22, 0.58),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .aaa-launch-summary {
@@ -7617,8 +7710,8 @@ a.g-btn {
   border: 1px solid var(--aaa-gold-rim);
   border-radius: 16px;
   box-shadow: 0 14px 36px rgba(2, 8, 24, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .store-topbar-left {
@@ -7732,8 +7825,22 @@ a.g-btn {
   background: var(--aaa-panel);
   border: 1px solid rgba(245, 196, 81, 0.26);
   border-radius: 14px;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* Mobile & touch devices: disable expensive multi-layer backdrop-filter blur for locked 60fps UI */
+@media (pointer: coarse), (max-width: 959px) {
+  .aaa-lobby .aaa-topbar,
+  .aaa-lobby .aaa-deck-panel,
+  .aaa-lobby .aaa-hero-vault,
+  .aaa-lobby .aaa-launch-dock,
+  .store-page-topbar,
+  .store-filter-bar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(8, 17, 38, 0.94);
+  }
 }
 
 .store-tablist {

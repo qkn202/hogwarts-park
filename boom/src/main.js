@@ -752,7 +752,7 @@ const hud = new BoomHUD(renderer.atlas, {
         mode,
         mapIndex,
         bossId,
-        fillBots: true
+        fillBots: false
       });
       state.isOnline = true;
       state.localRoom = null;
@@ -878,7 +878,9 @@ const hud = new BoomHUD(renderer.atlas, {
         await waitForStoreSync(1500);
         const res = await net.startMatch();
         if (res && res.snapshot) net.onSnapshot(res.snapshot);
-      } catch (_) {} finally {
+      } catch (err) {
+        if (err?.message) hud.showBanner(err.message, 2.4);
+      } finally {
         state.rematchPending = false;
       }
       return;
@@ -1000,17 +1002,23 @@ net.onSnapshot = (snap) => {
 
   if (snap.status === 'lobby') {
     stopGameLoop();
-    hud.closePauseDialog?.();
-    hud.closeEndModal?.();
-    resetSpectate();
-    renderer.resetInterpolation?.();
-    renderer.resetMatchFX?.();
-    syncSuddenDeathAudio(null);
+    if (state.lastStatus !== 'lobby') {
+      hud.closePauseDialog?.();
+      hud.closeEndModal?.();
+      resetSpectate();
+      renderer.resetInterpolation?.();
+      renderer.resetMatchFX?.();
+      syncSuddenDeathAudio(null);
+      audio.setMusicPlaying(false);
+    }
     if (snap.events?.length) processEvents(snap.events, state.myId, snapMap, snap);
-    hud.setScreen('menu');
+    if (hud.el.menu.hidden) hud.setScreen('menu');
     hud.renderOnlineLobby(snap, state.myId);
-    audio.setMusicPlaying(false);
+    state.lastOnlineHost = snap.host || null;
   } else {
+    const statusChanged = snap.status !== state.lastStatus;
+    const screenWasMenu = !hud.el.menu.hidden;
+    const hostChanged = snap.host !== state.lastOnlineHost;
     const enteringMatch =
       (snap.status === 'countdown' && state.lastStatus !== 'countdown') ||
       (snap.status === 'playing' && (state.lastStatus === 'lobby' || state.lastStatus === 'finished'));
@@ -1028,12 +1036,15 @@ net.onSnapshot = (snap) => {
       syncSuddenDeathAudio(null);
       requestMatchAssetsForSnap(snap, snapMap);
     }
-    hud.setScreen('game');
-    syncMobileViewport();
-    startGameLoop();
-    maybeShowMatchHints();
+    // Only touch layout/screen/audio state on real screen or phase transitions (eliminates 60/sec forced reflows!)
+    if (enteringMatch || screenWasMenu || statusChanged) {
+      hud.setScreen('game');
+      syncMobileViewport();
+      maybeShowMatchHints();
+      audio.setTheme(resolveAudioTheme(snapMap.theme));
+    }
+    if (!state.rafId) startGameLoop();
     if (snap.events?.length) processEvents(snap.events, state.myId, snapMap, snap);
-    audio.setTheme(resolveAudioTheme(snapMap.theme));
     if (snap.status === 'finished' && state.lastStatus !== 'finished') {
       syncSuddenDeathAudio(null);
       hud.closePauseDialog?.();
@@ -1065,14 +1076,17 @@ net.onSnapshot = (snap) => {
       hud.showEndModal(snap, state.myId, reward);
       audio.setMusicPlaying(false);
     } else if (snap.status === 'finished') {
-      syncSuddenDeathAudio(null);
-      hud.syncHostControls(snap, state.myId);
+      if (statusChanged) syncSuddenDeathAudio(null);
+      if (statusChanged || hostChanged) hud.syncHostControls(snap, state.myId);
     } else {
       syncSuddenDeathAudio(snap);
-      hud.syncHostControls(snap, state.myId);
-      hud.closeEndModal?.();
-      audio.setMusicPlaying(true);
+      if (statusChanged || hostChanged || enteringMatch) {
+        hud.syncHostControls(snap, state.myId);
+        hud.closeEndModal?.();
+        audio.setMusicPlaying(true);
+      }
     }
+    state.lastOnlineHost = snap.host || null;
   }
   state.lastStatus = snap.status;
 };

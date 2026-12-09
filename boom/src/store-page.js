@@ -30,7 +30,7 @@ import {
 } from './store-manager.js';
 import { playSharedUiChime, loadAudioPrefs, saveAudioPrefs } from './audio.js';
 
-const ASSET_VER = '17.4';
+const ASSET_VER = '17.6';
 const CLASSIC_PORTRAIT_IDS = new Set(['harry', 'hermione', 'ron', 'draco', 'luna', 'hagrid']);
 
 const ULT_ICONS = Object.freeze({
@@ -52,8 +52,8 @@ function escHtml(str) {
 
 function getPortraitSrc(charId) {
   const base = CLASSIC_PORTRAIT_IDS.has(charId)
-    ? `./assets/portraits/${encodeURIComponent(charId)}.png`
-    : `./assets/chars/${encodeURIComponent(charId)}_portrait.png`;
+    ? `./assets/portraits/${encodeURIComponent(charId)}.webp`
+    : `./assets/chars/${encodeURIComponent(charId)}_portrait.webp`;
   return `${base}?v=${ASSET_VER}`;
 }
 

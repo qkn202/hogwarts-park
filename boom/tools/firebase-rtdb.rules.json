@@ -14,6 +14,7 @@
           "mode": { ".validate": "newData.isString() && (newData.val() === 'ffa' || newData.val() === 'team' || newData.val() === 'boss' || newData.val() === 'royale')" },
           "status": { ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'countdown' || newData.val() === 'playing' || newData.val() === 'finished' || newData.val() === 'closed')" },
           "mapIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 16" },
+          "fillBots": { ".validate": "newData.isBoolean()" },
           "playerCount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20" },
           "maxPlayers": { ".validate": "newData.isNumber() && newData.val() >= 2 && newData.val() <= 20" },
           "updatedAt": { ".validate": "newData.isNumber()" }

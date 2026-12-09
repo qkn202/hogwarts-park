@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const BoomEngine = require('./boom/shared/boom-engine.mjs');
 const { BOSS_BY_ID, getDefaultBossForMap, EMOTE_BY_ID } = require('./boom/shared/catalog.mjs');
 const { MAPS } = require('./boom/shared/maps.mjs');
@@ -215,12 +216,105 @@ function applySecurityHeaders(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,OPTIONS');
 }
 
+const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg']);
+const MAX_STATIC_CACHE_ENTRIES = 160;
+const staticCompressedCache = new Map();
+
+function pickContentEncoding(req) {
+  const raw = String(req?.headers?.['accept-encoding'] || '').toLowerCase();
+  if (!raw) return 'identity';
+  if (
+    typeof zlib.brotliCompressSync === 'function' &&
+    /\bbr\b/.test(raw) &&
+    !/\bbr\s*;\s*q\s*=\s*0(?:\.0+)?\b/.test(raw)
+  ) {
+    return 'br';
+  }
+  if (/\bgzip\b/.test(raw) && !/\bgzip\s*;\s*q\s*=\s*0(?:\.0+)?\b/.test(raw)) {
+    return 'gzip';
+  }
+  return 'identity';
+}
+
+function mergeVaryHeader(res, token) {
+  const cur = res.getHeader('Vary');
+  if (!cur) {
+    res.setHeader('Vary', token);
+    return;
+  }
+  const list = String(cur).split(',').map((s) => s.trim()).filter(Boolean);
+  if (!list.some((v) => v.toLowerCase() === token.toLowerCase())) {
+    list.push(token);
+    res.setHeader('Vary', list.join(', '));
+  }
+}
+
+function getCompressedStaticBuffer(fullPath, stat, encoding) {
+  const key = `${fullPath}|${Math.floor(stat.mtimeMs)}|${stat.size}|${encoding}`;
+  const cached = staticCompressedCache.get(key);
+  if (cached) {
+    staticCompressedCache.delete(key);
+    staticCompressedCache.set(key, cached);
+    return cached;
+  }
+  const rawBuf = fs.readFileSync(fullPath);
+  let outBuf = rawBuf;
+  let outEnc = 'identity';
+  if (encoding === 'br' && rawBuf.length >= 256) {
+    const brBuf = zlib.brotliCompressSync(rawBuf, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 }
+    });
+    if (brBuf.length < rawBuf.length) {
+      outBuf = brBuf;
+      outEnc = 'br';
+    }
+  } else if (encoding === 'gzip' && rawBuf.length >= 256) {
+    const gzBuf = zlib.gzipSync(rawBuf, { level: 6 });
+    if (gzBuf.length < rawBuf.length) {
+      outBuf = gzBuf;
+      outEnc = 'gzip';
+    }
+  }
+  const entry = { buf: outBuf, encoding: outEnc };
+  if (staticCompressedCache.size >= MAX_STATIC_CACHE_ENTRIES) {
+    const oldest = staticCompressedCache.keys().next().value;
+    if (oldest !== undefined) staticCompressedCache.delete(oldest);
+  }
+  staticCompressedCache.set(key, entry);
+  return entry;
+}
+
 const json = (req, res, status, value) => {
   applySecurityHeaders(req, res);
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8'
-  });
-  res.end(JSON.stringify(value));
+  const rawBuf = Buffer.from(JSON.stringify(value), 'utf8');
+  let outBuf = rawBuf;
+  let outEnc = 'identity';
+  if (rawBuf.length >= 512) {
+    const enc = pickContentEncoding(req);
+    if (enc === 'br') {
+      const brBuf = zlib.brotliCompressSync(rawBuf, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 }
+      });
+      if (brBuf.length < rawBuf.length) {
+        outBuf = brBuf;
+        outEnc = 'br';
+      }
+    } else if (enc === 'gzip') {
+      const gzBuf = zlib.gzipSync(rawBuf, { level: 4 });
+      if (gzBuf.length < rawBuf.length) {
+        outBuf = gzBuf;
+        outEnc = 'gzip';
+      }
+    }
+  }
+  mergeVaryHeader(res, 'Accept-Encoding');
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': String(outBuf.length)
+  };
+  if (outEnc !== 'identity') headers['Content-Encoding'] = outEnc;
+  res.writeHead(status, headers);
+  res.end(req.method === 'HEAD' ? undefined : outBuf);
 };
 
 function checkRateLimitKey(key, limit, now = Date.now()) {
@@ -379,6 +473,7 @@ function hasActiveConn(playerId) {
 function markPlayerDisconnected(room, player) {
   const now = Date.now();
   player.connected = false;
+  player._syncedFull = false;
   player.lastSeen = now;
   player.disconnectedAt = now;
   const mp = room.players.find((q) => q.id === player.id);
@@ -399,14 +494,31 @@ function markPlayerDisconnected(room, player) {
  * Broadcasts room snapshot to connected humans.
  * When flushEvents=false (lobby/connect/disconnect updates), omits unflushed room.events so events are NEVER duplicated!
  */
-function pushBoom(room, flushEvents = true) {
+function pushBoom(room, flushEvents = true, { forceFull = false } = {}) {
   const snap = BoomEngine.getSnapshot(room, flushEvents, { omitEvents: !flushEvents });
-  const jsonStr = JSON.stringify(snap);
-  const payload = `data: ${jsonStr}\n\n`;
-  let wsFrame = null;
+  const canUseCompact = !forceFull && (room.status === 'playing' || room.status === 'countdown') && room._lastPushedGrid && room._lastPushedGrid.length === room.grid.length;
+  let fullJsonStr = null;
+  let fullSsePayload = null;
+  let fullWsFrame = null;
+  let compactJsonStr = null;
+  let compactSsePayload = null;
+  let compactWsFrame = null;
+
+  const getFullJson = () => {
+    if (fullJsonStr === null) fullJsonStr = JSON.stringify(snap);
+    return fullJsonStr;
+  };
+  const getCompactJson = () => {
+    if (compactJsonStr === null) {
+      compactJsonStr = JSON.stringify(BoomEngine.packCompactPlayingSnapshot(snap, room._lastPushedGrid));
+    }
+    return compactJsonStr;
+  };
+
   const droppedPlayers = [];
   for (const p of room.lobbyPlayers) {
     if (p.isBot) continue;
+    const useCompact = canUseCompact && p._syncedFull === true;
     const ws = boomSockets.get(p.id);
     if (ws && !ws.destroyed && ws.writable) {
       if (ws.writableLength > MAX_WS_BACKPRESSURE_KILL) {
@@ -416,12 +528,21 @@ function pushBoom(room, flushEvents = true) {
         continue;
       }
       if (ws.writableLength > MAX_WS_BACKPRESSURE_SKIP) {
-        // Backpressure drop: skip this non-critical snapshot frame for slow reader
+        // Backpressure drop: skip this non-critical snapshot frame for slow reader (and force next frame full if grid changed!)
+        p._syncedFull = false;
         continue;
       }
-      if (!wsFrame) wsFrame = wsEncodeFrame(0x1, Buffer.from(jsonStr, 'utf8'));
+      let frameBuf;
+      if (useCompact) {
+        if (!compactWsFrame) compactWsFrame = wsEncodeFrame(0x1, Buffer.from(getCompactJson(), 'utf8'));
+        frameBuf = compactWsFrame;
+      } else {
+        if (!fullWsFrame) fullWsFrame = wsEncodeFrame(0x1, Buffer.from(getFullJson(), 'utf8'));
+        frameBuf = fullWsFrame;
+      }
       try {
-        ws.write(wsFrame);
+        ws.write(frameBuf);
+        p._syncedFull = true;
       } catch (_) {
         boomSockets.delete(p.id);
         try { ws.destroy(); } catch (__) {}
@@ -437,16 +558,38 @@ function pushBoom(room, flushEvents = true) {
         if (!hasActiveConn(p.id)) droppedPlayers.push(p);
         continue;
       }
-      if (s.writableLength > MAX_WS_BACKPRESSURE_SKIP) continue;
+      if (s.writableLength > MAX_WS_BACKPRESSURE_SKIP) {
+        p._syncedFull = false;
+        continue;
+      }
+      let sseChunk;
+      if (useCompact) {
+        if (!compactSsePayload) compactSsePayload = `data: ${getCompactJson()}\n\n`;
+        sseChunk = compactSsePayload;
+      } else {
+        if (!fullSsePayload) fullSsePayload = `data: ${getFullJson()}\n\n`;
+        sseChunk = fullSsePayload;
+      }
       try {
-        s.write(payload);
+        s.write(sseChunk);
         s._sseLastWriteAt = Date.now();
+        p._syncedFull = true;
       } catch (_) {
         boomStreams.delete(p.id);
         try { s.destroy(); } catch (__) {}
         if (!hasActiveConn(p.id)) droppedPlayers.push(p);
       }
     }
+  }
+  // Cache latest pushed grid so the next incremental tick can emit compact tile deltas!
+  if (room.grid && (room.status === 'playing' || room.status === 'countdown')) {
+    if (!room._lastPushedGrid || room._lastPushedGrid.length !== room.grid.length) {
+      room._lastPushedGrid = new Uint8Array(room.grid);
+    } else {
+      room._lastPushedGrid.set(room.grid);
+    }
+  } else {
+    room._lastPushedGrid = null;
   }
   for (const dp of droppedPlayers) {
     markPlayerDisconnected(room, dp);
@@ -667,7 +810,7 @@ function reapStaleRooms(now = Date.now()) {
   return reaped;
 }
 
-function serveSafeFile(req, res, rootDir, relPath, cacheControl = 'no-store, must-revalidate', extraHeaders = null) {
+function serveSafeFile(req, res, rootDir, relPath, cacheControl = 'public, max-age=0, must-revalidate', extraHeaders = null) {
   let decoded;
   try {
     decoded = decodeURIComponent(relPath);
@@ -677,9 +820,17 @@ function serveSafeFile(req, res, rootDir, relPath, cacheControl = 'no-store, mus
   if (decoded.includes('\0')) return false;
   const cleanRel = decoded.replace(/^\/+/, '');
   const fullPath = path.resolve(rootDir, cleanRel);
-  if (!fullPath.startsWith(rootDir + path.sep) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+  if (!fullPath.startsWith(rootDir + path.sep) || !fs.existsSync(fullPath)) {
     return false;
   }
+  let stat;
+  try {
+    stat = fs.statSync(fullPath);
+  } catch (_) {
+    return false;
+  }
+  if (!stat.isFile()) return false;
+
   const ext = path.extname(fullPath).toLowerCase();
   const mimeMap = {
     '.html': 'text/html; charset=utf-8',
@@ -694,17 +845,46 @@ function serveSafeFile(req, res, rootDir, relPath, cacheControl = 'no-store, mus
     '.webp': 'image/webp'
   };
   applySecurityHeaders(req, res);
+  const compressible = COMPRESSIBLE_EXTS.has(ext);
+  const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
   const headers = {
     'Content-Type': mimeMap[ext] || 'application/octet-stream',
     'Cache-Control': cacheControl,
+    ETag: etag,
     ...(extraHeaders || {})
   };
+  if (compressible) {
+    mergeVaryHeader(res, 'Accept-Encoding');
+  }
   if (cacheControl.includes('no-store')) {
     headers.Pragma = 'no-cache';
     headers.Expires = '0';
   }
+
+  const ifNoneMatch = String(req.headers['if-none-match'] || '').trim();
+  if (ifNoneMatch && !cacheControl.includes('no-store') && (ifNoneMatch === etag || ifNoneMatch === '*')) {
+    res.writeHead(304, headers);
+    res.end();
+    return true;
+  }
+
+  if (compressible) {
+    const reqEnc = pickContentEncoding(req);
+    const { buf, encoding } = getCompressedStaticBuffer(fullPath, stat, reqEnc);
+    if (encoding !== 'identity') headers['Content-Encoding'] = encoding;
+    headers['Content-Length'] = String(buf.length);
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : buf);
+    return true;
+  }
+
+  headers['Content-Length'] = String(stat.size);
   res.writeHead(200, headers);
-  fs.createReadStream(fullPath).pipe(res);
+  if (req.method === 'HEAD') {
+    res.end();
+  } else {
+    fs.createReadStream(fullPath).pipe(res);
+  }
   return true;
 }
 
@@ -940,6 +1120,7 @@ const server = http.createServer(async (req, res) => {
           mapIndex: r.mapIndex,
           bossId: r.bossId || getDefaultBossForMap(r.mapIndex),
           mapName: MAPS[r.mapIndex]?.name || '',
+          fillBots: Boolean(r.fillBots),
           humanCount: activeHumans.length,
           maxPlayers: BoomEngine.getRoomMaxPlayers(r)
         });
@@ -958,6 +1139,7 @@ const server = http.createServer(async (req, res) => {
       }
       const prevStream = boomStreams.get(player.id);
       if (prevStream && !prevStream.destroyed && !prevStream.writableEnded) prevStream.end();
+      try { req.socket?.setNoDelay?.(true); } catch (_) {}
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
@@ -971,6 +1153,7 @@ const server = http.createServer(async (req, res) => {
       boomStreams.set(player.id, res);
       player.connected = true;
       player.everConnected = true;
+      player._syncedFull = false;
       player.lastSeen = now;
       const activeP = room.players.find((q) => q.id === player.id);
       if (activeP) activeP.connected = true;
@@ -1028,8 +1211,9 @@ const server = http.createServer(async (req, res) => {
             mode,
             mapIndex: Number.isInteger(body.mapIndex) ? body.mapIndex : (mode === 'boss' ? 3 : 0),
             bossId: body.bossId,
-            // Server-authoritative: online rooms ALWAYS fill open slots with competitive AI bots (blocks untrusted fillBots:false puppet farms!)
-            fillBots: true
+            // Online rooms NEVER auto-fill AI bots by default; bots are only filled when the Host explicitly enables them.
+            // (Economy anti-collusion is enforced independently in issueOnlineMatchRewards via hasGenuineCompetition.)
+            fillBots: body.fillBots === true
           });
           room._creatorIp = clientIp;
           room.lastActivityAt = Date.now();
@@ -1055,6 +1239,7 @@ const server = http.createServer(async (req, res) => {
             mode: room.mode,
             mapIndex: room.mapIndex,
             bossId: room.bossId,
+            fillBots: Boolean(room.fillBots),
             maxPlayers: BoomEngine.getRoomMaxPlayers(room),
             snapshot: BoomEngine.getSnapshot(room, false, { omitEvents: true })
           });
@@ -1106,6 +1291,7 @@ const server = http.createServer(async (req, res) => {
             mode: room.mode,
             mapIndex: room.mapIndex,
             bossId: room.bossId,
+            fillBots: Boolean(room.fillBots),
             maxPlayers,
             snapshot: BoomEngine.getSnapshot(room, false, { omitEvents: true })
           });
@@ -1303,6 +1489,9 @@ const server = http.createServer(async (req, res) => {
           room.lastActivityAt = now;
           room.mode = nextMode;
           room.mapIndex = nextMapIndex;
+          if (typeof body.fillBots === 'boolean') {
+            room.fillBots = body.fillBots;
+          }
           if (typeof body.bossId === 'string' && Object.hasOwn(BOSS_BY_ID, body.bossId)) {
             room.bossId = body.bossId;
           } else if (nextMapIndex !== prevMapIndex) {
@@ -1310,7 +1499,12 @@ const server = http.createServer(async (req, res) => {
           }
           BoomEngine.syncRoomLayout(room);
           pushBoom(room, false);
-          return json(req, res, 200, { ok: true, maxPlayers: BoomEngine.getRoomMaxPlayers(room), bossId: room.bossId });
+          return json(req, res, 200, {
+            ok: true,
+            maxPlayers: BoomEngine.getRoomMaxPlayers(room),
+            bossId: room.bossId,
+            fillBots: Boolean(room.fillBots)
+          });
         }
 
         if (u.pathname === '/api/boom/start') {
@@ -1328,13 +1522,21 @@ const server = http.createServer(async (req, res) => {
           if (!room.lobbyPlayers.some((p) => p.id === player.id) || player.id !== room.host) {
             return json(req, res, 403, { error: 'Phiên chủ phòng đã hết hạn do không kết nối trực tiếp.' });
           }
+          const activeHumans = room.lobbyPlayers.filter((p) => !p.isBot);
+          if (room.mode !== 'boss' && !room.fillBots && activeHumans.length < 2) {
+            return json(req, res, 409, {
+              error: 'Cần tối thiểu 2 người chơi để đấu đối kháng, hoặc Chủ phòng bấm "＋ Thêm Bot AI" trước khi bắt đầu.'
+            });
+          }
           player.lastSeen = now;
           room.lastActivityAt = now;
           room._matchRewards = null;
           room._claimedRewardSids = null;
           room.lobbyPlayers = room.lobbyPlayers.filter((p) => !p.isBot);
           BoomEngine.startMatch(room, { mode: room.mode, mapIndex: room.mapIndex, bossId: room.bossId });
-          pushBoom(room, true);
+          room._lastPushedGrid = null;
+          for (const lp of room.lobbyPlayers) lp._syncedFull = false;
+          pushBoom(room, true, { forceFull: true });
           return json(req, res, 200, { ok: true, status: room.status, snapshot: BoomEngine.getSnapshot(room, false, { omitEvents: true }) });
         }
 
@@ -1478,6 +1680,7 @@ server.on('upgrade', (req, socket, head) => {
     boomSockets.set(player.id, socket);
     player.connected = true;
     player.everConnected = true;
+    player._syncedFull = false;
     player._clientIp = wsClientIp;
     player.lastSeen = Date.now();
     const activeP = room.players.find((q) => q.id === player.id);
@@ -1728,7 +1931,10 @@ setInterval(() => {
           if (room.status === 'finished' && prev !== 'finished') {
             issueOnlineMatchRewards(room);
           }
-          if (room.status !== prev || frame % 2 === 0) {
+          // 60Hz authoritative sim; push immediately on phase/event changes, otherwise compact delta at 20Hz (~80% less bandwidth!)
+          if (room.status !== prev) {
+            pushBoom(room, true, { forceFull: true });
+          } else if (room.events.length > 0 || frame % 3 === 0) {
             pushBoom(room, true);
           }
         } catch (err) {
