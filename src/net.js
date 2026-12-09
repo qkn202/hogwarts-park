@@ -1,4 +1,5 @@
 // HOGWARTS BOOM ONLINE — Unified Multiplayer Client (Node WS/SSE + Firebase RTDB / Firestore-WebRTC Hybrid)
+import { hydrateCompactSnapshot } from '../shared/boom-engine.mjs';
 import { FirebaseBoomNetClient } from './firebase-net.js';
 import { resolveFirebaseConfig, resolveRemoteServerOrigin } from './firebase-config.js';
 
@@ -33,6 +34,7 @@ export class BoomNetClient {
     this.pingTimer = null;
     this._wsOpenTimer = null;
     this._streamGen = 0;
+    this._snapCache = { grid: null, lobbyPlayers: [], mapId: '', mapName: '' };
     this.backend = 'none'; // 'node' | 'firebase' | 'none'
     this.remoteOrigin = resolveRemoteServerOrigin();
     this.firebaseClient = new FirebaseBoomNetClient();
@@ -121,7 +123,7 @@ export class BoomNetClient {
     return this.fetchJson('/api/boom/rooms');
   }
 
-  async createRoom({ name, charId, mode, mapIndex, bossId, fillBots = true, balloonId, trailId, storeToken }) {
+  async createRoom({ name, charId, mode, mapIndex, bossId, fillBots = false, balloonId, trailId, storeToken }) {
     if (this.backend === 'none') await this.checkServer();
     if (this.backend === 'firebase') {
       const data = await this.firebaseClient.createRoom({ name, charId, mode, mapIndex, bossId, fillBots, balloonId, trailId });
@@ -387,8 +389,9 @@ export class BoomNetClient {
     this.pingTimer = setInterval(measurePing, SSE_PING_INTERVAL_MS);
   }
 
-  _handleSnapshot(snap) {
-    if (!snap || typeof snap !== 'object') return;
+  _handleSnapshot(rawSnap) {
+    if (!rawSnap || typeof rawSnap !== 'object') return;
+    const snap = hydrateCompactSnapshot(rawSnap, this._snapCache);
     if (snap.status === 'closed') {
       this.closeStream();
       this.session = null;
@@ -482,6 +485,7 @@ export class BoomNetClient {
     this.pingMs = null;
     this.lastSig = '';
     this.lastAt = 0;
+    this._snapCache = { grid: null, lobbyPlayers: [], mapId: '', mapName: '' };
     this._emitStatus();
   }
 
@@ -573,7 +577,7 @@ export class BoomNetClient {
       this.ws && typeof WebSocket !== 'undefined' && this.ws.readyState === WebSocket.OPEN
     );
     const now = nowMs();
-    const throttleMs = wsOpen ? 180 : 250;
+    const throttleMs = wsOpen ? 500 : 450;
     if (sig === this.lastSig && now - this.lastAt < throttleMs) return;
     this.lastSig = sig;
     this.lastAt = now;

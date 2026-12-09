@@ -376,6 +376,7 @@ export class BoomRenderer {
     this.dartTrails = new Map();
     this.floorCache = new Map();
     this.skinnedBombCache = new Map();
+    this.glowStamps = new Map();
     this.playerCosmetics = {
       balloonId: 'classic',
       trailId: 'none',
@@ -548,7 +549,33 @@ export class BoomRenderer {
     }
   }
 
-  syncOnlineInterpolation(snap, dt, isOnline) {
+  drawGlowStamp(ctx, key, cx, cy, rx, ry, innerColor, midColor = null, alpha = 1) {
+    if (alpha <= 0.01 || rx <= 0 || ry <= 0) return;
+    let stamp = this.glowStamps.get(key);
+    if (!stamp) {
+      const sz = 64;
+      const half = sz * 0.5;
+      const c = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+      if (!c) return;
+      c.width = sz;
+      c.height = sz;
+      const gctx = c.getContext('2d');
+      const grad = gctx.createRadialGradient(half, half, 2, half, half, half);
+      grad.addColorStop(0, innerColor);
+      if (midColor) grad.addColorStop(0.58, midColor);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, sz, sz);
+      this.glowStamps.set(key, c);
+      stamp = c;
+    }
+    const prevAlpha = ctx.globalAlpha;
+    if (alpha < 0.999) ctx.globalAlpha = prevAlpha * alpha;
+    ctx.drawImage(stamp, cx - rx, cy - ry, rx * 2, ry * 2);
+    if (alpha < 0.999) ctx.globalAlpha = prevAlpha;
+  }
+
+  syncOnlineInterpolation(snap, dt, isOnline, myId = null) {
     if (!isOnline || !snap || snap.status === 'lobby') {
       if (this.interpPlayers.size > 0) this.interpPlayers.clear();
       return;
@@ -556,17 +583,43 @@ export class BoomRenderer {
     if (snap.status === 'countdown' && this.lastRenderStatus !== 'countdown') {
       this.interpPlayers.clear();
     }
-    const lerpFactor = Math.min(1, Math.max(0, dt) * 22);
+    // Frame-rate independent exponential smoothing (works identically on 60Hz, 90Hz & 120Hz displays!)
+    const safeDt = Math.max(0, Math.min(0.05, dt));
+    const lerpRemote = 1 - Math.exp(-24 * safeDt);
+    const lerpLocal = 1 - Math.exp(-32 * safeDt);
+    const grid = snap.grid;
+    const gw = snap.gridW || this.gridW || GRID_W;
+    const gh = snap.gridH || this.gridH || GRID_H;
     const activeIds = new Set();
     for (const p of snap.players || []) {
       if (p.status === 'dead') continue;
       activeIds.add(p.id);
+      let targetX = p.x;
+      let targetY = p.y;
+      // Gentle wall-safe velocity lead for the local player (~32ms perceived latency reduction, zero wall clipping!)
+      if (myId && p.id === myId && p.moving && p.status === 'alive') {
+        const leadDist = Math.min(0.28, (p.speed || 4) * 0.032);
+        const dx = p.dir === 'right' ? leadDist : p.dir === 'left' ? -leadDist : 0;
+        const dy = p.dir === 'down' ? leadDist : p.dir === 'up' ? -leadDist : 0;
+        const nx = p.x + dx;
+        const ny = p.y + dy;
+        const ntx = Math.floor(nx);
+        const nty = Math.floor(ny);
+        const aheadTile = (grid && ntx >= 0 && ntx < gw && nty >= 0 && nty < gh) ? grid[nty * gw + ntx] : TILE.EMPTY;
+        const passable = aheadTile === TILE.EMPTY || aheadTile === TILE.BUSH || aheadTile === TILE.ICE_FLOOR ||
+          (aheadTile >= TILE.CONV_R && aheadTile <= TILE.FLOO_B);
+        if (passable) {
+          targetX = nx;
+          targetY = ny;
+        }
+      }
       const prev = this.interpPlayers.get(p.id);
-      if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) >= 2.2) {
-        this.interpPlayers.set(p.id, { x: p.x, y: p.y });
+      if (!prev || Math.hypot(targetX - prev.x, targetY - prev.y) >= 2.2) {
+        this.interpPlayers.set(p.id, { x: targetX, y: targetY });
       } else {
-        prev.x += (p.x - prev.x) * lerpFactor;
-        prev.y += (p.y - prev.y) * lerpFactor;
+        const k = (myId && p.id === myId) ? lerpLocal : lerpRemote;
+        prev.x += (targetX - prev.x) * k;
+        prev.y += (targetY - prev.y) * k;
       }
     }
     for (const oldId of this.interpPlayers.keys()) {
@@ -790,12 +843,15 @@ export class BoomRenderer {
     const liveCssH = this.viewportCssH || this.canvas?.clientHeight || 0;
 
     if (!this.isMobileViewport || this.mobileZoomMode === 'fit' || liveCssW < 80 || liveCssH < 80) {
+      const devDpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : SPRITE_SCALE;
+      // Adaptive DPR: keep crisp 2x on Retina screens, use 1.5x on 1x displays/iframes (-44% GPU fill-rate!)
+      const effScale = devDpr <= 1.15 ? 1.5 : SPRITE_SCALE;
       this.viewW = CANVAS_W;
       this.viewH = CANVAS_H;
-      this.renderScaleX = SPRITE_SCALE;
-      this.renderScaleY = SPRITE_SCALE;
-      const stdW = CANVAS_W * SPRITE_SCALE;
-      const stdH = CANVAS_H * SPRITE_SCALE;
+      this.renderScaleX = effScale;
+      this.renderScaleY = effScale;
+      const stdW = Math.round(CANVAS_W * effScale);
+      const stdH = Math.round(CANVAS_H * effScale);
       if (this.canvas.width !== stdW || this.canvas.height !== stdH) {
         this.canvas.width = stdW;
         this.canvas.height = stdH;
@@ -5835,7 +5891,7 @@ export class BoomRenderer {
     this.worldH = worldH;
 
     const isOnline = Boolean(opts?.isOnline || snap?.online);
-    this.syncOnlineInterpolation(snap, dt, isOnline);
+    this.syncOnlineInterpolation(snap, dt, isOnline, myId);
 
     const convFrame = Math.floor(this.clock * 20) & 7; // Silky 20fps 8-frame brass conveyor!
     const flooFrame = Math.floor(this.clock * 8) & 3;
@@ -5980,15 +6036,17 @@ export class BoomRenderer {
           const cy = py + TILE_PX * 0.5;
           const pulse = 0.72 + Math.sin(this.clock * 6 + x + y) * 0.25;
 
-          ctx.save();
-          const auraG = ctx.createRadialGradient(cx, cy + 4, 3, cx, cy + 4, 23);
-          auraG.addColorStop(0, isA ? `rgba(52, 211, 153, ${0.52 * pulse})` : `rgba(192, 132, 252, ${0.55 * pulse})`);
-          auraG.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          ctx.fillStyle = auraG;
-          ctx.beginPath();
-          ctx.arc(cx, cy + 4, 23, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          this.drawGlowStamp(
+            ctx,
+            isA ? 'floo_a' : 'floo_b',
+            cx,
+            cy + 4,
+            23,
+            23,
+            isA ? 'rgba(52, 211, 153, 0.55)' : 'rgba(192, 132, 252, 0.58)',
+            null,
+            pulse
+          );
 
           if (flooImg) {
             const violetImg = !isA ? this.getVioletFlooCanvas(flooImg) : null;
@@ -6658,13 +6716,7 @@ export class BoomRenderer {
           drawSoftShadow(ctx, px, py + 14.5, 11.5 - bob * 0.45, 4.6 - bob * 0.16, 0.28);
 
           const glowPulse = 0.65 + Math.sin(this.clock * 6 + it.id) * 0.25;
-          const ig = ctx.createRadialGradient(px, py - 1 + bob, 2, px, py - 1 + bob, 19);
-          ig.addColorStop(0, `rgba(255, 255, 255, ${0.34 * glowPulse})`);
-          ig.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.fillStyle = ig;
-          ctx.beginPath();
-          ctx.arc(px, py - 1 + bob, 19, 0, Math.PI * 2);
-          ctx.fill();
+          this.drawGlowStamp(ctx, 'item_white', px, py - 1 + bob, 19, 19, 'rgba(255, 255, 255, 0.36)', null, glowPulse);
 
           if (aiItem) {
             ctx.drawImage(aiItem, px - 17, py - 18 + bob, 34, 34);
@@ -6740,16 +6792,9 @@ export class BoomRenderer {
           drawSoftShadow(ctx, px, py + 15.5, 14.5 * scaleX, 5.8, 0.30);
 
           ctx.save();
-          const ringG = ctx.createRadialGradient(px, py + 12, 3, px, py + 12, 22);
           if (urgent) {
             const wp = 0.65 + Math.sin(this.clock * 22 + b.id) * 0.35;
-            ringG.addColorStop(0, `rgba(255, 115, 36, ${0.58 * wp})`);
-            ringG.addColorStop(0.65, `rgba(239, 68, 68, ${0.42 * wp})`);
-            ringG.addColorStop(1, 'rgba(239, 68, 68, 0)');
-            ctx.fillStyle = ringG;
-            ctx.beginPath();
-            ctx.ellipse(px, py + 12, 22, 11.5, 0, 0, Math.PI * 2);
-            ctx.fill();
+            this.drawGlowStamp(ctx, 'bomb_urgent', px, py + 12, 22, 11.5, 'rgba(255, 115, 36, 0.60)', 'rgba(239, 68, 68, 0.42)', wp);
 
             ctx.strokeStyle = urgentStep === 2 ? '#fef08a' : '#ff4d2e';
             ctx.lineWidth = 2.2;
@@ -6758,13 +6803,7 @@ export class BoomRenderer {
             ctx.stroke();
           } else if (b.diagBlast) {
             const fp = 0.68 + Math.sin(this.clock * 14 + b.id) * 0.32;
-            ringG.addColorStop(0, `rgba(254, 240, 138, ${0.60 * fp})`);
-            ringG.addColorStop(0.55, `rgba(249, 115, 22, ${0.46 * fp})`);
-            ringG.addColorStop(1, 'rgba(249, 115, 22, 0)');
-            ctx.fillStyle = ringG;
-            ctx.beginPath();
-            ctx.ellipse(px, py + 12, 23, 12, 0, 0, Math.PI * 2);
-            ctx.fill();
+            this.drawGlowStamp(ctx, 'bomb_diag', px, py + 12, 23, 12, 'rgba(254, 240, 138, 0.62)', 'rgba(249, 115, 22, 0.46)', fp);
             ctx.strokeStyle = `rgba(250, 204, 21, ${0.85 * fp})`;
             ctx.lineWidth = 2.0;
             ctx.beginPath();
@@ -6772,13 +6811,7 @@ export class BoomRenderer {
             ctx.stroke();
           } else if (b.remote) {
             const rp = 0.62 + Math.sin(this.clock * 16 + b.id) * 0.38;
-            ringG.addColorStop(0, `rgba(240, 171, 252, ${0.55 * rp})`);
-            ringG.addColorStop(0.6, `rgba(217, 70, 239, ${0.38 * rp})`);
-            ringG.addColorStop(1, 'rgba(217, 70, 239, 0)');
-            ctx.fillStyle = ringG;
-            ctx.beginPath();
-            ctx.ellipse(px, py + 12, 22, 11, 0, 0, Math.PI * 2);
-            ctx.fill();
+            this.drawGlowStamp(ctx, 'bomb_remote', px, py + 12, 22, 11, 'rgba(240, 171, 252, 0.56)', 'rgba(217, 70, 239, 0.38)', rp);
             ctx.strokeStyle = `rgba(232, 121, 249, ${0.90 * rp})`;
             ctx.lineWidth = 2.0;
             ctx.setLineDash([5, 4]);
@@ -6788,19 +6821,12 @@ export class BoomRenderer {
             ctx.setLineDash([]);
           } else {
             if (b.isBossBomb) {
-              ringG.addColorStop(0, 'rgba(192, 132, 252, 0.36)');
-              ringG.addColorStop(1, 'rgba(192, 132, 252, 0)');
+              this.drawGlowStamp(ctx, 'bomb_boss', px, py + 12, 20, 10, 'rgba(192, 132, 252, 0.38)', null, 1);
             } else if (myBalloonSkin) {
-              ringG.addColorStop(0, myBalloonSkin.ringGlow);
-              ringG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              this.drawGlowStamp(ctx, `bomb_skin_${myBalloonSkin.id}`, px, py + 12, 20, 10, myBalloonSkin.ringGlow, null, 1);
             } else {
-              ringG.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
-              ringG.addColorStop(1, 'rgba(56, 189, 248, 0)');
+              this.drawGlowStamp(ctx, 'bomb_water', px, py + 12, 20, 10, 'rgba(56, 189, 248, 0.36)', null, 1);
             }
-            ctx.fillStyle = ringG;
-            ctx.beginPath();
-            ctx.ellipse(px, py + 12, 20, 10, 0, 0, Math.PI * 2);
-            ctx.fill();
             if (myBalloonSkin) {
               ctx.strokeStyle = myBalloonSkin.ringStroke;
               ctx.lineWidth = 1.6;
@@ -7107,6 +7133,9 @@ export class BoomRenderer {
             const bCy = Math.max(TOP_PAD + 20, Math.min(worldH - 32, py - 8 + trapBob));
 
             drawSoftShadow(ctx, bCx, py + 15.5, 18, 7, 0.30);
+            if (snap.mode === 'team') {
+              this.drawTeamFootRing(ctx, p, snap, myId, bCx, py + 15.5, 18, 7);
+            }
 
             ctx.save();
             const backG = ctx.createRadialGradient(bCx, bCy, 4, bCx, bCy, 28);
@@ -7138,6 +7167,10 @@ export class BoomRenderer {
             const urgent = isWarning && (this.reducedMotion || Math.floor(this.clock * 12) % 2 === 0);
             const ratio = Math.max(0, Math.min(1, p.trapTimer / 5.0));
             this.drawCrystalBubbleTrap(ctx, bCx, bCy, 28, urgent, ratio, isWarning);
+            if (snap.mode === 'team') {
+              // Draw rescue/target callout in top overlay pass so roofs/trees NEVER hide "CỨU BỒ!"
+              nameplateList.push(() => this.drawTrappedTeamMarker(ctx, p, snap, myId, bCx, bCy, urgent));
+            }
             const trappedInView =
               bCx >= this.camX + 4 &&
               bCx <= this.camX + CANVAS_W - 4 &&
@@ -7329,7 +7362,11 @@ export class BoomRenderer {
 
           const shadowRx = p.mount ? 20 : isHagrid ? 16 : 14;
           const shadowRy = p.mount ? 7.5 : 5.6;
-          drawSoftShadow(ctx, drawPx, py + 15.5 + edgePushDown * 0.45, shadowRx, shadowRy, 0.30);
+          const groundY = py + 15.5 + edgePushDown * 0.45;
+          drawSoftShadow(ctx, drawPx, groundY, shadowRx, shadowRy, 0.30);
+          if (snap.mode === 'team') {
+            this.drawTeamFootRing(ctx, p, snap, myId, drawPx, groundY, shadowRx, shadowRy);
+          }
 
           const drawMountLayer = () => {
             if (!mountDrawInfo) return;
@@ -7425,7 +7462,13 @@ export class BoomRenderer {
 
           // Floating Ownership / Team / Spectator Arrow (never overlaps forehead at top border y=0!)
           const arrowBaseY = drawFeetY - arrowOffsetH - 5;
-          this.drawOwnershipArrow(ctx, p, snap, myId, riderPx, arrowBaseY, spectating ? followId : null, py + 15.5 + edgePushDown * 0.45);
+          if (snap.mode === 'team' && p.id !== myId && myTeam !== -1 && p.team === myTeam) {
+            // Render teammate "ĐỒNG ĐỘI" badge in top overlay pass so trees/houses NEVER occlude it!
+            const allyFeetY = py + 15.5 + edgePushDown * 0.45;
+            nameplateList.push(() => this.drawOwnershipArrow(ctx, p, snap, myId, riderPx, arrowBaseY, spectating ? followId : null, allyFeetY));
+          } else {
+            this.drawOwnershipArrow(ctx, p, snap, myId, riderPx, arrowBaseY, spectating ? followId : null, py + 15.5 + edgePushDown * 0.45);
+          }
           // Only enqueue 20P nameplate when the wizard's body is actually inside the camera viewport (eliminates ghost nameplates!)
           const bodyInView =
             drawPx >= this.camX + 4 &&
@@ -8063,6 +8106,126 @@ export class BoomRenderer {
     ctx.restore();
   }
 
+  /**
+   * Grounded elliptical team halo beneath every wizard's feet in Team mode (2v2 & 10v10).
+   * Distinguishes YOU (team color + gold), TEAMMATE (pulsing emerald + team color), and ENEMIES (team color).
+   */
+  drawTeamFootRing(ctx, p, snap, myId, cx, ringY, shadowRx = 14, shadowRy = 5.6) {
+    const me = (snap.players || []).find((q) => q.id === myId);
+    const myTeam = me ? me.team : -1;
+    const isMe = p.id === myId;
+    const isAlly = !isMe && myTeam !== -1 && p.team === myTeam;
+    const isRed = p.team === 0;
+    const teamStroke = isRed ? '#ef4444' : '#38bdf8';
+    const teamFill = isRed ? 'rgba(239, 68, 68, 0.20)' : 'rgba(56, 189, 248, 0.20)';
+    const pulse = this.reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(this.clock * 5.2));
+
+    ctx.save();
+    // Soft tinted base disc on the arena floor
+    ctx.fillStyle = isAlly ? 'rgba(16, 185, 129, 0.22)' : teamFill;
+    ctx.beginPath();
+    ctx.ellipse(cx, ringY, shadowRx + (isAlly ? 4.4 : 2.8), shadowRy + (isAlly ? 2.6 : 1.7), 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isAlly) {
+      // Unmistakable pulsing emerald ally outer halo + team-colored inner ring!
+      ctx.strokeStyle = `rgba(52, 211, 153, ${0.72 + pulse * 0.26})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(cx, ringY, shadowRx + 4.4 + pulse * 0.9, shadowRy + 2.6 + pulse * 0.45, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = teamStroke;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(cx, ringY, shadowRx + 1.2, shadowRy + 0.9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (isMe) {
+      // Team-colored outer ring + bright gold inner self ring
+      ctx.strokeStyle = teamStroke;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, ringY, shadowRx + 3.4, shadowRy + 2.1, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, ringY, shadowRx + 0.8, shadowRy + 0.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Clean single team-colored ring for enemies
+      ctx.strokeStyle = teamStroke;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(cx, ringY, shadowRx + 2.4, shadowRy + 1.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Trapped-bubble ally rescue / enemy target callout in Team mode (2v2 & 10v10).
+   */
+  drawTrappedTeamMarker(ctx, p, snap, myId, bCx, bCy, urgent) {
+    const me = (snap.players || []).find((q) => q.id === myId);
+    const myTeam = me ? me.team : -1;
+    const isMe = p.id === myId;
+    const isAlly = !isMe && myTeam !== -1 && p.team === myTeam;
+    const isRed = p.team === 0;
+    const teamColor = isRed ? '#ef4444' : '#38bdf8';
+    const bob = this.reducedMotion ? 0 : Math.sin(this.clock * (isAlly ? 9.5 : 6.0)) * (isAlly ? 2.6 : 1.5);
+
+    ctx.save();
+    if (isAlly) {
+      // Pulsing emerald-gold rescue ring around trapped teammate's bubble!
+      const ringPulse = this.reducedMotion ? 1 : (0.7 + 0.3 * Math.sin(this.clock * 10));
+      ctx.strokeStyle = urgent ? '#fde047' : `rgba(52, 211, 153, ${ringPulse})`;
+      ctx.lineWidth = urgent ? 3.0 : 2.4;
+      ctx.beginPath();
+      ctx.arc(bCx, bCy, 31.5 + (urgent ? 1.5 : 0), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const label = isAlly ? 'CỨU BỒ!' : (isMe ? 'BẠN' : 'HẠ!');
+    ctx.font = isAlly
+      ? '900 9.5px "Nunito", "Segoe UI", system-ui, sans-serif'
+      : '800 8.5px "Nunito", "Segoe UI", system-ui, sans-serif';
+    const textW = ctx.measureText(label).width;
+    const dotPad = 9;
+    const pillW = Math.max(30, textW + dotPad + 10);
+    const pillH = isAlly ? 15.5 : 13.5;
+    const pillX = Math.max(this.camX + 3, Math.min(this.camX + this.viewW - pillW - 3, bCx - pillW * 0.5));
+    const preferredY = bCy - 32 - pillH + bob;
+    const pillY = preferredY < this.camY + 3 ? Math.min(this.camY + this.viewH - pillH - 3, bCy + 30) : preferredY;
+
+    roundRectPath(ctx, pillX, pillY, pillW, pillH, 7.5);
+    ctx.fillStyle = isAlly
+      ? (urgent ? 'rgba(180, 83, 9, 0.96)' : 'rgba(6, 95, 70, 0.94)')
+      : isMe
+        ? 'rgba(120, 53, 15, 0.92)'
+        : (isRed ? 'rgba(127, 29, 29, 0.90)' : 'rgba(12, 74, 110, 0.90)');
+    ctx.fill();
+    ctx.strokeStyle = isAlly ? (urgent ? '#fef08a' : '#6ee7b7') : (isMe ? '#fde047' : teamColor);
+    ctx.lineWidth = isAlly ? 1.6 : 1.2;
+    ctx.stroke();
+
+    // Crisp team color dot on left
+    ctx.fillStyle = teamColor;
+    ctx.beginPath();
+    ctx.arc(pillX + 6.5, pillY + pillH * 0.5, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isAlly ? '#ffffff' : (isMe ? '#fef08a' : '#f8fafc');
+    ctx.fillText(label, pillX + 12, pillY + pillH * 0.5 + 0.4);
+    ctx.restore();
+  }
+
   drawOwnershipArrow(ctx, p, snap, myId, px, baseY, spectateId = null, feetY = null) {
     let fill = null;
     let stroke = null;
@@ -8070,10 +8233,82 @@ export class BoomRenderer {
     let halfW = 5.0;
     let tipH = 7.0;
 
-    if (p.id === myId) {
+    const me = (snap.players || []).find((q) => q.id === myId);
+    const myTeam = me ? me.team : -1;
+    const isTeamMode = snap.mode === 'team';
+    const isMe = p.id === myId;
+    const isTeamAlly = isTeamMode && !isMe && myTeam !== -1 && p.team === myTeam;
+    const isRed = p.team === 0;
+    const teamColor = isRed ? '#ef4444' : '#38bdf8';
+
+    // Distinct overhead teammate badge ("ĐỒNG ĐỘI" in 2v2, compact "★" in 10v10) so allies stand out instantaneously!
+    if (isTeamAlly) {
+      const compact = (snap.players || []).length > 4;
+      const label = compact ? '★ ĐỒ' : 'ĐỒNG ĐỘI';
+      const bob = this.reducedMotion ? 0 : Math.sin(this.clock * 6.5) * 2.0;
+      const pillH = compact ? 13 : 14.5;
+
+      ctx.save();
+      ctx.font = compact
+        ? '800 8px "Nunito", "Segoe UI", system-ui, sans-serif'
+        : '900 8.8px "Nunito", "Segoe UI", system-ui, sans-serif';
+      const textW = ctx.measureText(label).width;
+      const pillW = textW + 17;
+      const rawTopY = baseY - pillH + 2 + bob;
+      const nearTopEdge = rawTopY < this.camY + 2 && feetY !== null;
+      const pillX = Math.max(this.camX + 2, Math.min(this.camX + this.viewW - pillW - 2, px - pillW * 0.5));
+      const pillY = nearTopEdge
+        ? Math.min(this.camY + this.viewH - pillH - 2, feetY + 6.5 + Math.abs(bob) * 0.35)
+        : rawTopY;
+
+      // Pill body (deep emerald + bright mint outline)
+      roundRectPath(ctx, pillX, pillY, pillW, pillH, 7);
+      ctx.fillStyle = 'rgba(6, 78, 59, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Team-color indicator dot (red/blue) inside left of badge
+      ctx.fillStyle = teamColor;
+      ctx.beginPath();
+      ctx.arc(pillX + 6.5, pillY + pillH * 0.5, 3.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+
+      // Crisp Vietnamese label
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ecfdf5';
+      ctx.fillText(label, pillX + 12, pillY + pillH * 0.5 + 0.4);
+
+      // Tiny crisp pointer triangle toward teammate
+      ctx.fillStyle = '#34d399';
+      ctx.strokeStyle = '#064e3b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      if (nearTopEdge) {
+        ctx.moveTo(px, pillY - 4.2);
+        ctx.lineTo(px - 3.8, pillY + 0.5);
+        ctx.lineTo(px + 3.8, pillY + 0.5);
+      } else {
+        ctx.moveTo(px, pillY + pillH + 4.4);
+        ctx.lineTo(px - 4.0, pillY + pillH - 0.4);
+        ctx.lineTo(px + 4.0, pillY + pillH - 0.4);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (isMe) {
       fill = '#fde047';
-      stroke = '#92400e';
-      lw = 1.8;
+      stroke = isTeamMode ? (isRed ? '#dc2626' : '#0284c7') : '#92400e';
+      lw = isTeamMode ? 2.2 : 1.8;
       halfW = 6.5;
       tipH = 9.0;
     } else if (spectateId && p.id === spectateId) {
@@ -8088,12 +8323,12 @@ export class BoomRenderer {
       lw = 1.6;
       halfW = 5.0;
       tipH = 7.0;
-    } else if (snap.mode === 'team') {
-      fill = p.team === 0 ? '#ef4444' : '#0ea5e9';
-      stroke = p.team === 0 ? '#7f1d1d' : '#0c4a6e';
+    } else if (isTeamMode) {
+      fill = isRed ? '#ef4444' : '#0ea5e9';
+      stroke = isRed ? '#7f1d1d' : '#0c4a6e';
       lw = 1.6;
-      halfW = 5.0;
-      tipH = 7.0;
+      halfW = 4.8;
+      tipH = 6.8;
     }
     if (!fill) return;
 
